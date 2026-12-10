@@ -9,6 +9,7 @@ import { EMPTY_DOC, byLayer, type BoardDoc } from '../model'
 import { Pitch } from '../pitch/Pitch'
 import { BoardItem } from '../board/Objects'
 import { viewObjects } from '../anim/timeline'
+import { usePrint, type PerPage } from '../print/PrintSheet'
 
 const ALL = '__all__', UNFILED = '__none__'
 
@@ -33,6 +34,19 @@ export function Library({ lang, setLang, onOpen, onTeam, onLogout, syncBadge, em
   const [active, setActive] = useState<string>(() => localStorage.getItem('taktiktafel.ordner') ?? ALL)
   const [query, setQuery] = useState('')
   const [menu, setMenu] = useState<string | null>(null)
+  // Drucken: Auswahlmodus
+  const [printSel, setPrintSel] = useState<string[] | null>(null)
+  const [per, setPer] = useState<PerPage>(() => (Number(localStorage.getItem('taktiktafel.proSeite')) || 4) as PerPage)
+  const [allSteps, setAllSteps] = useState(false)
+  const [white, setWhite] = useState(false)
+  const printer = usePrint(lang)
+  const togglePrint = (id: string) => setPrintSel((s) => (s ? (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]) : s))
+  const doPrint = () => {
+    if (!printSel?.length) return
+    try { localStorage.setItem('taktiktafel.proSeite', String(per)) } catch { /* egal */ }
+    const chosen = printSel.map((id) => shown.find((b) => b.id === id)).filter((b): b is BoardRow => !!b)
+    printer.start(chosen, per, allSteps, white, (o) => resolve(o, roster)).then(() => setPrintSel(null))
+  }
 
   const pick = (id: string) => { setActive(id); try { localStorage.setItem('taktiktafel.ordner', id) } catch { /* egal */ } }
   const changed = () => scheduleSync(300)
@@ -144,6 +158,10 @@ export function Library({ lang, setLang, onOpen, onTeam, onLogout, syncBadge, em
           </div>
           <div className="lib-head-right">
             {syncBadge}
+            <button className="chip print-chip" onClick={() => setPrintSel(printSel ? null : [])}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 6V2h8v4M4 12H2.5V7a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v5H12" /><rect x="4" y="9.5" width="8" height="4.5" /></svg>
+              {T('print.button')}
+            </button>
             <button className="primary" onClick={newGraphic}>+ {T('lib.newGraphic')}</button>
           </div>
         </div>
@@ -153,13 +171,14 @@ export function Library({ lang, setLang, onOpen, onTeam, onLogout, syncBadge, em
         ) : (
           <div className="lib-grid">
             {shown.map((b) => (
-              <div key={b.id} className="card">
-                <button className="card-open" onClick={() => onOpen(b.id)}>
+              <div key={b.id} className={'card' + (printSel?.includes(b.id) ? ' picked' : '')}>
+                <button className="card-open" onClick={() => (printSel ? togglePrint(b.id) : onOpen(b.id))}>
+                  {printSel && <span className={'pick-check' + (printSel.includes(b.id) ? ' on' : '')}>✓</span>}
                   <Thumb doc={b.data} roster={roster} />
                   <span className="card-badge">{b.kind === 'animation' ? T('lib.animation') : T('lib.graphic')}</span>
                 </button>
                 <div className="card-foot">
-                  <button className="card-title" onClick={() => onOpen(b.id)}>
+                  <button className="card-title" onClick={() => (printSel ? togglePrint(b.id) : onOpen(b.id))}>
                     <span>{b.title || T('label.untitled')}</span>
                     <small>{new Date(b.updated_at).toLocaleString(lang === 'en' ? 'en-GB' : lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>
                   </button>
@@ -183,7 +202,35 @@ export function Library({ lang, setLang, onOpen, onTeam, onLogout, syncBadge, em
             ))}
           </div>
         )}
+        {printSel && (
+          <div className="print-bar" onClick={(e) => e.stopPropagation()}>
+            <div className="print-bar-info">
+              <b>{printSel.length ? T('print.selected', { n: printSel.length }) : T('print.choose')}</b>
+              <button className="link" onClick={() => setPrintSel(printSel.length === shown.length ? [] : shown.map((b) => b.id))}>{T('print.all')}</button>
+            </div>
+            <div className="print-bar-opts">
+              <span className="field-label">{T('print.perPage')}</span>
+              <div className="segmented four small">
+                {([1, 2, 4, 6] as PerPage[]).map((n) => <button key={n} className={per === n ? 'on' : ''} onClick={() => setPer(n)}>{n}</button>)}
+              </div>
+              <label className="switch"><input type="checkbox" checked={allSteps} onChange={(e) => setAllSteps(e.target.checked)} /><span>{T('print.allSteps')}</span></label>
+              <label className="switch"><input type="checkbox" checked={white} onChange={(e) => setWhite(e.target.checked)} /><span>{T('print.white')}</span></label>
+            </div>
+            <div className="print-bar-actions">
+              <button className="link" onClick={() => setPrintSel(null)}>{T('print.cancel')}</button>
+              <button className="primary" disabled={!printSel.length || printer.progress !== null} onClick={doPrint}>{T('print.go')}</button>
+            </div>
+            <p className="hint small-top">{T('print.tip')}</p>
+          </div>
+        )}
       </main>
+      {printer.progress !== null && (
+        <div className="modal-back"><div className="modal">
+          <div className="section-title">{T('print.making')}</div>
+          <div className="progress"><div style={{ width: `${Math.round(printer.progress * 100)}%` }} /></div>
+        </div></div>
+      )}
+      {printer.sheet}
     </div>
   )
 }

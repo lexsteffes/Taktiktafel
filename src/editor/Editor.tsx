@@ -14,7 +14,7 @@ import { kitColors } from '../team/TeamPage'
 import { useLive } from '../data/useLive'
 import { makeRoster, resolve } from '../data/roster'
 import { addStep, applyEdit, deleteStep, frameAt, resetToFirst, setStepDur, setVisibility, totalDuration, viewObjects, type VisMode } from '../anim/timeline'
-import { canExportVideo, canShareFile, downloadFile, exportGIF, exportPNG, exportVideo, shareFile, type ExportResult } from '../export/exporter'
+import { canCopyImage, canExportVideo, canShareFile, copyImage, downloadFile, exportGIF, exportPNG, exportVideo, shareFile, type ExportResult } from '../export/exporter'
 import {
   COLORS, DEFAULT_COLOR, centerOf, isRotatable, makeDrawing, makeObject, moveObj, newId,
   type BoardDoc, type BoardObject, type DrawTool, type LineStyle, type ObjKind, type PlaceTool, type Pt, type Shape, type ZoneShape,
@@ -94,6 +94,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const rf = (o: BoardObject) => resolve(o, roster)
   // Kurzer Hinweis (verschwindet nach 2,5 s, damit er nichts auf dem Feld verdeckt)
   const [toast, setToast] = useState<string | null>(null)
+  const [copyMsg, setCopyMsg] = useState<string | null>(null)
   const [marquee, setMarquee] = useState<null | { x0: number; y0: number; x1: number; y1: number }>(null)
   // Zuletzt eingestellte Größe je Objektart – neue Objekte übernehmen sie
   const [lastSize, setLastSize] = useState<Record<string, number>>(() => {
@@ -189,7 +190,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     return { x: p.x, y: p.y }
   }
   // Endpunkt einer Linie: Winkel (wie auf dem Bildschirm gesehen) und Länge berechnen,
-  // in der Nähe von 0°, 15°, 30°, 45° … rastet die Linie leicht ein
+  // nur ganz nahe an waagrecht/senkrecht rastet sie ein
   const snapEnd = (start: Pt, p: Pt, e: { clientX: number; clientY: number }): Pt => {
     const M = groupRef.current?.getScreenCTM()
     if (!M) return p
@@ -198,8 +199,9 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     const vx = M.a * dx + M.c * dy, vy = M.b * dx + M.d * dy
     let ang = ((Math.atan2(-vy, vx) * 180) / Math.PI + 360) % 360
     let out = p
-    const near = Math.round(ang / 15) * 15
-    if (Math.abs(ang - near) < 2.5 && len > 0.5) {
+    // Nur ganz waagrecht oder senkrecht rastet die Linie ein (± 1,5°) – sonst genau dort, wo der Finger ist
+    const near = Math.round(ang / 90) * 90
+    if (Math.abs(ang - near) < 1.5 && len > 0.5) {
       ang = near % 360
       const sx = Math.cos((ang * Math.PI) / 180), sy = -Math.sin((ang * Math.PI) / 180)
       const det = M.a * M.d - M.b * M.c
@@ -209,7 +211,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       out = { x: start.x + px * len, y: start.y + py * len }
     }
     const r = stageRef.current?.getBoundingClientRect()
-    if (r) setMeasure({ x: e.clientX - r.left, y: e.clientY - r.top, text: `${Math.round(ang)}° · ${len.toFixed(1)} m` })
+    if (r) setMeasure({ x: e.clientX - r.left, y: e.clientY - r.top, text: `${(Math.round(ang * 10) / 10).toFixed(Math.abs(ang - Math.round(ang)) < 0.05 ? 0 : 1)}° · ${len.toFixed(1)} m` })
     return out
   }
 
@@ -291,6 +293,10 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
           const last = o.points![o.points!.length - 1]
           return Math.hypot(p.x - last.x, p.y - last.y) > 0.8 ? { ...o, points: [...o.points!, p] } : o
         }
+        if (o.kind === 'line' && o.lineStyle === 'free') {
+          const last = o.points![o.points!.length - 1]
+          return Math.hypot(p.x - last.x, p.y - last.y) > 0.35 ? { ...o, points: [...o.points!, p] } : o
+        }
         if (o.kind === 'line') return { ...o, points: [o.points![0], snapEnd(o.points![0], p, e)] }
         return { ...o, points: [o.points![0], p] }
       })))
@@ -325,7 +331,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       const o = objsOf(latest.current).find((x) => x.id === g.id)
       const pts = o?.points ?? []
       const span = pts.length ? Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y) : 0
-      const tooSmall = o?.zoneShape === 'free' ? pts.length < 4 : span < 1
+      const tooSmall = o?.zoneShape === 'free' ? pts.length < 4 : o?.lineStyle === 'free' ? pts.length < 3 : span < 1
       if (tooSmall) { preview(g.before); setSelected([]) }
       else commit(latest.current, g.before)
     }
@@ -558,11 +564,18 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
             ) : exporting.result ? (
               <>
                 <p className="hint">{T('exp.ready')} <b>{exporting.result.filename}</b> ({Math.max(1, Math.round(exporting.result.blob.size / 1024))} KB)</p>
-                {canShareFile(exporting.result) && (
-                  <button className="primary" onClick={() => shareFile(exporting.result!).catch(() => {})}>{T('exp.share')}</button>
+                {canShareFile(exporting.result) ? (
+                  <button className="primary share-btn" onClick={() => shareFile(exporting.result!).catch(() => {})}>
+                    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13V3M6 7l4-4 4 4" /><path d="M5 10v6.5h10V10" /></svg>
+                    {T('exp.share')}
+                  </button>
+                ) : <p className="hint small-top">{T('exp.noShare')}</p>}
+                {canCopyImage(exporting.result) && (
+                  <button className="chip" onClick={() => copyImage(exporting.result!).then(() => setCopyMsg(T('exp.copied'))).catch(() => setCopyMsg(T('exp.copyFailed')))}>{T('exp.copy')}</button>
                 )}
+                {copyMsg && <p className="hint small-top">{copyMsg}</p>}
                 <button className="chip" onClick={() => downloadFile(exporting.result!)}>{T('exp.download')}</button>
-                <button className="link" onClick={() => setExporting(null)}>{T('exp.close')}</button>
+                <button className="link" onClick={() => { setExporting(null); setCopyMsg(null) }}>{T('exp.close')}</button>
               </>
             ) : (
               <>
@@ -602,8 +615,8 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
           </div>
 
           <div className="rail-group">
-            <RailBtn on={tool.startsWith('line:')} label={T('tool.lines')} onClick={() => setFlyout(flyout === 'lines' ? null : 'lines')}>
-              <LineIcon style={tool.startsWith('line:') ? (tool.split(':')[1] as LineStyle) : 'pass'} />
+            <RailBtn on={tool.startsWith('line:') && tool !== 'line:free'} label={T('tool.lines')} onClick={() => setFlyout(flyout === 'lines' ? null : 'lines')}>
+              <LineIcon style={tool.startsWith('line:') && tool !== 'line:free' ? (tool.split(':')[1] as LineStyle) : 'pass'} />
             </RailBtn>
             {flyout === 'lines' && (
               <div className="flyout">
@@ -630,6 +643,9 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
               </div>
             )}
           </div>
+          <RailBtn on={tool === 'line:free'} label={T('tool.pen')} onClick={() => chooseTool('line:free')}>
+            <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 3.5l3 3L7 16l-3.6.6L4 13z" /><path d="M11.5 5.5l3 3" /></svg>
+          </RailBtn>
           <RailBtn on={tool === 'text'} label={T('tool.text')} onClick={() => chooseTool('text')}>
             <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 5V3.5h12V5M10 3.5v13M7.5 16.5h5" /></svg>
           </RailBtn>
@@ -657,7 +673,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                     {ordered.map((o) => (
                       <BoardItem key={o.id} obj={o} k={k} hu={u} counter={counter}
                         selected={!playing && selected.includes(o.id)} showHandles={!playing && selected.length === 1 && !isDraw}
-                        onPointerDown={onObjectDown} onHandleDown={onHandleDown} />
+                        linked={!playing && !!(o.roleId || o.playerId)} onPointerDown={onObjectDown} onHandleDown={onHandleDown} />
                     ))}
                     {marquee && (
                       <rect
@@ -858,20 +874,30 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
 
                   {lines.length > 0 && (
                     <>
-                      <Field label={T('label.lineType')}>
+                      {lines.some((l) => l.lineStyle !== 'free') && <Field label={T('label.lineType')}>
                         <div className="segmented five">
                           {LINE_STYLES.map((s) => (
-                            <button key={s} className={lines.every((l) => l.lineStyle === s) ? 'on' : ''} onClick={() => update((o) => (o.kind === 'line' ? { ...o, lineStyle: s } : o))}>
+                            <button key={s} className={lines.every((l) => l.lineStyle === s) ? 'on' : ''} onClick={() => update((o) => (o.kind === 'line' && o.lineStyle !== 'free' ? { ...o, lineStyle: s } : o))}>
                               <LineIcon style={s} /><span>{T(`line.${s}`)}</span>
                             </button>
                           ))}
                         </div>
+                      </Field>}
+                      <Field label={T('label.dash')}>
+                        <div className="segmented three">
+                          {(['solid', 'dashed', 'dotted'] as const).map((d) => (
+                            <button key={d} className={lines.every((l) => (l.dash ?? (l.lineStyle === 'run' ? 'dashed' : 'solid')) === d) ? 'on' : ''} onClick={() => update((o) => (o.kind === 'line' ? { ...o, dash: d } : o))}>{T(`dash.${d}`)}</button>
+                          ))}
+                        </div>
                       </Field>
+                      {lines.some((l) => l.lineStyle === 'free') && (
+                        <label className="switch"><input type="checkbox" checked={lines.every((l) => l.head !== false)} onChange={(e) => update((o) => (o.kind === 'line' && o.lineStyle === 'free' ? { ...o, head: e.target.checked } : o))} /><span>{T('label.arrowHead')}</span></label>
+                      )}
                       <Field label={T('label.lineWidth')}>
                         <Stepper value={lines[0].strokeW ?? 1} min={0.3} max={3} step={0.05} factor={100} unit="%" {...stepperEvents}
                           onLive={(v) => slider.live((o) => (o.kind === 'line' ? { ...o, strokeW: v } : o))} onEnd={() => { slider.end(); rememberSizes() }} />
                       </Field>
-                      {lines.some((l) => l.ctrl) && (
+                      {lines.some((l) => l.ctrl && l.lineStyle !== 'free') && (
                         <button className="chip full" onClick={() => update((o) => (o.kind === 'line' ? { ...o, ctrl: null } : o))}>{T('action.straighten')}</button>
                       )}
                     </>
@@ -1079,7 +1105,7 @@ function Preview({ kind, color }: { kind: ObjKind; color?: string }) {
 }
 
 function LineIcon({ style }: { style: LineStyle }) {
-  const d = style === 'dribble' ? 'M2 12 q2.5 -4 5 0 t5 0 t5 0 h3' : 'M2 12 h18'
+  const d = style === 'dribble' ? 'M2 12 q2.5 -4 5 0 t5 0 t5 0 h3' : style === 'free' ? 'M2 16 C6 4 11 20 15 10 S19 9 20 12' : 'M2 12 h18'
   return (
     <svg width="30" height="24" viewBox="0 0 30 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
       {style === 'shot' ? <><path d="M2 10 h18" /><path d="M2 14 h18" /></> : <path d={d} strokeDasharray={style === 'run' ? '3 3' : undefined} />}

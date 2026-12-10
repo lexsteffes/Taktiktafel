@@ -19,6 +19,7 @@ interface ItemProps {
   showHandles: boolean
   onPointerDown: (e: PointerEvent, obj: BoardObject) => void
   onHandleDown?: (e: PointerEvent, obj: BoardObject, h: HandleKind) => void
+  linked?: boolean   // nur im Editor: kleines Kettensymbol für verknüpfte Spielerinnen
 }
 
 // Objekte in echter Größe (Meter), die sich mit dem Feld mitdrehen
@@ -35,7 +36,7 @@ export function BoardItem(props: ItemProps) {
 // ---------------------------------------------------------------------------
 // Spielsteine und Material
 // ---------------------------------------------------------------------------
-function TokenItem({ obj, k, hu, counter, selected, showHandles, onPointerDown, onHandleDown }: ItemProps) {
+function TokenItem({ obj, k, hu, counter, selected, showHandles, onPointerDown, onHandleDown, linked }: ItemProps) {
   const real = REAL_SIZE.has(obj.kind)
   const turn = (real ? 0 : counter) + obj.rotation
   const scale = real ? obj.size : k * obj.size
@@ -48,6 +49,15 @@ function TokenItem({ obj, k, hu, counter, selected, showHandles, onPointerDown, 
     <g transform={`translate(${obj.x} ${obj.y}) rotate(${turn}) scale(${scale})`}>
       <g onPointerDown={(e) => onPointerDown(e, obj)} style={{ cursor: 'grab' }}>
         <Shape obj={obj} textTurn={textTurn} />
+        {linked && obj.kind === 'player' && (
+          <g transform={`rotate(${textTurn}) translate(-1.2 -1.15) scale(1.15)`} pointerEvents="none">
+            <circle r={0.5} fill="#fff" stroke="#2E8B57" strokeWidth={0.08} />
+            <g fill="none" stroke="#1E6B40" strokeWidth={0.1} strokeLinecap="round" transform="rotate(-45)">
+              <rect x={-0.36} y={-0.13} width={0.36} height={0.26} rx={0.13} />
+              <rect x={0} y={-0.13} width={0.36} height={0.26} rx={0.13} />
+            </g>
+          </g>
+        )}
       </g>
       {selected && <Highlight obj={obj} />}
       {selected && showHandles && rotR !== null && onHandleDown && (
@@ -447,9 +457,24 @@ export function curveMid(o: BoardObject): Pt {
 
 // Punkte entlang der Linie (gleichmäßig verteilt)
 function sample(o: BoardObject, n = 60): Pt[] {
+  if (o.lineStyle === 'free' || o.points!.length > 2) return smoothOpen(o.points!)
   const [p0, p1] = o.points!
   const c = o.ctrl ?? { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
   return Array.from({ length: n + 1 }, (_, i) => bez(p0, c, p1, i / n))
+}
+// Freihandlinie glätten (Chaikin), Anfang und Ende bleiben fest
+export function smoothOpen(pts: Pt[], rounds = 2): Pt[] {
+  let p = pts
+  for (let r = 0; r < rounds && p.length > 2; r++) {
+    const q: Pt[] = [p[0]]
+    for (let i = 0; i < p.length - 1; i++) {
+      const a = p[i], b = p[i + 1]
+      q.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 })
+    }
+    q.push(p[p.length - 1])
+    p = q
+  }
+  return p
 }
 const toPath = (pts: Pt[]) => 'M' + pts.map((p) => `${p.x.toFixed(3)} ${p.y.toFixed(3)}`).join(' L')
 
@@ -467,15 +492,24 @@ function offsetPath(pts: Pt[], off: (i: number, dist: number) => number): Pt[] {
 function LineItem({ obj, hu, selected, showHandles, onPointerDown, onHandleDown }: ItemProps) {
   const style = obj.lineStyle ?? 'pass'
   const w = 0.24 * hu * obj.size * (obj.strokeW ?? 1)
-  const head = style !== 'line'
+  const free = style === 'free'
+  const head = style !== 'line' && !(free && obj.head === false)
   const pts = sample(obj)
   const total = pts.reduce((s, p, i) => (i ? s + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0), 0)
   // Pfeilspitze: Richtung = Richtung der Kurve ganz am Ende (Tangente),
   // die Linie endet genau am Fuß der Spitze – so sitzt sie auch bei Bögen sauber.
   const headLen = 1.15 * hu * obj.size
-  const [p0, p1] = obj.points!
-  const c = obj.ctrl ?? { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
-  let tx = p1.x - c.x, ty = p1.y - c.y
+  const p0 = obj.points![0], p1 = obj.points![obj.points!.length - 1]
+  let tx: number, ty: number
+  if (free) {
+    // Richtung am Ende: Punkt etwas weiter hinten auf der Linie suchen
+    let j = pts.length - 2
+    while (j > 0 && Math.hypot(pts[j].x - p1.x, pts[j].y - p1.y) < headLen * 0.8) j--
+    tx = p1.x - pts[Math.max(0, j)].x; ty = p1.y - pts[Math.max(0, j)].y
+  } else {
+    const c = obj.ctrl ?? { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
+    tx = p1.x - c.x; ty = p1.y - c.y
+  }
   if (Math.hypot(tx, ty) < 1e-6) { tx = p1.x - p0.x; ty = p1.y - p0.y }
   const tl = Math.hypot(tx, ty) || 1
   const ux = tx / tl, uy = ty / tl
@@ -504,7 +538,9 @@ function LineItem({ obj, hu, selected, showHandles, onPointerDown, onHandleDown 
     const g = 0.22 * hu * obj.size
     strokes = [toPath(offsetPath(body, () => g)), toPath(offsetPath(body, () => -g))]
   }
-  const dash = style === 'run' ? `${0.75 * hu} ${0.5 * hu}` : undefined
+  const ds = obj.dash ?? (style === 'run' ? 'dashed' : 'solid')
+  const dsc = Math.max(1, (obj.strokeW ?? 1) * 0.8)
+  const dash = ds === 'dashed' ? `${0.75 * hu * dsc} ${0.5 * hu * dsc}` : ds === 'dotted' ? `0.001 ${w * 2.2}` : undefined
 
   return (
     <g>
@@ -517,7 +553,7 @@ function LineItem({ obj, hu, selected, showHandles, onPointerDown, onHandleDown 
         ))}
         {head && <polygon points={headPts.map((p) => `${p.x},${p.y}`).join(' ')} fill={obj.color} stroke={obj.color} strokeWidth={w * 0.4} strokeLinejoin="round" />}
       </g>
-      {selected && showHandles && onHandleDown && (
+      {selected && showHandles && onHandleDown && !free && (
         <>
           <Handle at={obj.points![0]} hu={hu} onDown={(e) => onHandleDown(e, obj, 'p0')} />
           <Handle at={obj.points![1]} hu={hu} onDown={(e) => onHandleDown(e, obj, 'p1')} />
@@ -574,10 +610,13 @@ function ZoneItem({ obj, hu, selected, showHandles, onPointerDown, onHandleDown 
 }
 
 function Handle({ at, hu, onDown, bend }: { at: Pt; hu: number; onDown: (e: PointerEvent) => void; bend?: boolean }) {
+  // Feiner Ring mit offener Mitte: man sieht genau, wo der Punkt sitzt
   return (
     <g onPointerDown={onDown} style={{ cursor: 'grab' }}>
       <circle cx={at.x} cy={at.y} r={1.1 * hu} fill="transparent" />
-      <circle cx={at.x} cy={at.y} r={0.48 * hu} fill={bend ? AMBER : '#fff'} stroke={bend ? '#fff' : AMBER} strokeWidth={0.18 * hu} />
+      <circle cx={at.x} cy={at.y} r={0.34 * hu} fill="none" stroke="rgba(0,0,0,0.35)" strokeWidth={0.16 * hu} />
+      <circle cx={at.x} cy={at.y} r={0.34 * hu} fill="none" stroke={bend ? AMBER : '#fff'} strokeWidth={0.09 * hu} />
+      <circle cx={at.x} cy={at.y} r={0.07 * hu} fill={bend ? AMBER : '#fff'} stroke="rgba(0,0,0,0.4)" strokeWidth={0.03 * hu} />
     </g>
   )
 }

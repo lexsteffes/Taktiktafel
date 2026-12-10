@@ -11,7 +11,7 @@ export type ObjKind =
   | 'line' | 'zone' | 'text'
 
 export type Shape = 'circle' | 'triangle' | 'shirt' | 'photo' | 'vision'
-export type LineStyle = 'run' | 'pass' | 'dribble' | 'shot' | 'line'
+export type LineStyle = 'run' | 'pass' | 'dribble' | 'shot' | 'line' | 'free'
 export type ZoneShape = 'rect' | 'ellipse' | 'free'
 export interface Pt { x: number; y: number }
 
@@ -35,6 +35,8 @@ export interface BoardObject {
   zoneShape?: ZoneShape
   opacity?: number   // Deckkraft der Zonenfläche
   border?: 'solid' | 'dashed' | 'none'
+  dash?: 'solid' | 'dashed' | 'dotted'  // Strichart einer Linie (sonst je nach Art)
+  head?: boolean                         // Freihand: mit Pfeilspitze?
   strokeW?: number                       // Linienstärke (Faktor) für Linien, Pfeile, Zonenrand
   corner?: 'square' | 'soft' | 'round'   // Ecken bei rechteckigen Zonen
   text?: string      // Inhalt eines Textfelds (Zeilenumbrüche erlaubt)

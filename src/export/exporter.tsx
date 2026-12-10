@@ -115,7 +115,14 @@ export function canShareFile(r: ExportResult) {
   try { return !!navigator.canShare?.({ files: [new File([r.blob], r.filename, { type: r.blob.type })] }) } catch { return false }
 }
 export async function shareFile(r: ExportResult) {
-  await navigator.share({ files: [new File([r.blob], r.filename, { type: r.blob.type })] })
+  await navigator.share({ files: [new File([r.blob], r.filename, { type: r.blob.type })], title: r.filename.replace(/\.[^.]+$/, '') })
+}
+// Bild in die Zwischenablage (zum Einfügen in WhatsApp Web, Mail, Word …)
+export function canCopyImage(r: ExportResult) {
+  return r.blob.type === 'image/png' && typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write
+}
+export async function copyImage(r: ExportResult) {
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': r.blob })])
 }
 export function downloadFile({ blob, filename }: ExportResult) {
   const url = URL.createObjectURL(blob)
@@ -128,8 +135,8 @@ export function downloadFile({ blob, filename }: ExportResult) {
 const safeName = (title: string) => (title.trim() || 'Taktiktafel').replace(/[^\p{L}\p{N} _-]+/gu, '').replace(/\s+/g, ' ').trim() || 'Taktiktafel'
 
 // ---------- PNG ----------
-export async function exportPNG(doc: BoardDoc, step: number, title: string, rf: Resolver = same): Promise<ExportResult> {
-  const { w, h } = sizeFor(doc, 2400)
+export async function exportPNG(doc: BoardDoc, step: number, title: string, rf: Resolver = same, long = 2400): Promise<ExportResult> {
+  const { w, h } = sizeFor(doc, long)
   const r = await makeRenderer(doc, w, h, false, rf)
   await r.draw(viewObjects(doc, step))
   const blob = await new Promise<Blob>((res, rej) => {

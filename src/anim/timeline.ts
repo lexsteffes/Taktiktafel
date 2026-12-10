@@ -69,8 +69,8 @@ export function addStep(doc: BoardDoc, k: number): { doc: BoardDoc; index: numbe
   const moved = new Set<string>()
   for (const line of cur) {
     if (line.kind !== 'line' || line.hidden || !line.points) continue
-    if (line.lineStyle !== 'run' && line.lineStyle !== 'dribble') continue
-    const [p0, p1] = line.points
+    if (line.lineStyle !== 'run' && line.lineStyle !== 'dribble' && line.lineStyle !== 'free') continue
+    const p0 = line.points[0], p1 = line.points[line.points.length - 1]
     let best: BoardObject | null = null, bestD = 2.5
     for (const o of cur) {
       if (o.kind !== 'player' || o.hidden || moved.has(o.id)) continue
@@ -178,11 +178,23 @@ export function frameAt(doc: BoardDoc, t: number, speed = 1): BoardObject[] {
       // Passt ein Pfeil zu dieser Bewegung? Dann entlang des Pfeils laufen.
       let best: BoardObject | null = null, bestScore = 6
       for (const l of lines) {
-        const [p0, p1] = l.points!
+        const p0 = l.points![0], p1 = l.points![l.points!.length - 1]
         const score = Math.hypot(p0.x - A0.x, p0.y - A0.y) + Math.hypot(p1.x - B0.x, p1.y - B0.y)
         if (Math.hypot(p0.x - A0.x, p0.y - A0.y) < 3 && Math.hypot(p1.x - B0.x, p1.y - B0.y) < 3 && score < bestScore) { best = l; bestScore = score }
       }
-      if (best) {
+      if (best && best.lineStyle === 'free') {
+        // Freihand: genau der gezeichneten Spur folgen (nach Strecke), verschoben um die Abweichung am Anfang/Ende
+        const P = best.points!, q0 = P[0], q1 = P[P.length - 1]
+        const d: number[] = [0]
+        for (let j = 1; j < P.length; j++) d.push(d[j - 1] + Math.hypot(P[j].x - P[j - 1].x, P[j].y - P[j - 1].y))
+        const target = d[d.length - 1] * u
+        let j = 1
+        while (j < P.length - 1 && d[j] < target) j++
+        const f = d[j] > d[j - 1] ? (target - d[j - 1]) / (d[j] - d[j - 1]) : 0
+        const on = { x: P[j - 1].x + (P[j].x - P[j - 1].x) * f, y: P[j - 1].y + (P[j].y - P[j - 1].y) * f }
+        const o0 = { x: A0.x - q0.x, y: A0.y - q0.y }, o1 = { x: B0.x - q1.x, y: B0.y - q1.y }
+        pos = { x: on.x + o0.x + (o1.x - o0.x) * u, y: on.y + o0.y + (o1.y - o0.y) * u }
+      } else if (best) {
         const [p0, p1] = best.points!
         const c = best.ctrl ?? { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
         const off = { x: (A0.x - p0.x + B0.x - p1.x) / 2, y: (A0.y - p0.y + B0.y - p1.y) / 2 }
