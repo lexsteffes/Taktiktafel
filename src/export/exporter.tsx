@@ -62,7 +62,10 @@ function canvasOf(w: number, h: number) {
 }
 
 // Hintergrund einmal malen, danach pro Bild nur die Objekte darüber
-async function makeRenderer(doc: BoardDoc, w: number, h: number, softGrass = false) {
+type Resolver = (o: BoardObject) => BoardObject
+const same: Resolver = (o) => o
+
+async function makeRenderer(doc: BoardDoc, w: number, h: number, softGrass = false, rf: Resolver = same) {
   const bgImg = await loadImage(await svgString(doc, [], 'background', w, h))
   // Für GIF wird das Gras minimal weichgezeichnet: feines "Rauschen" lässt
   // GIF-Dateien sonst riesig werden und flimmern.
@@ -74,7 +77,7 @@ async function makeRenderer(doc: BoardDoc, w: number, h: number, softGrass = fal
   return {
     canvas: c, ctx,
     async draw(objs: BoardObject[]) {
-      const fg = await loadImage(await svgString(doc, objs, 'objects', w, h))
+      const fg = await loadImage(await svgString(doc, objs.map(rf), 'objects', w, h))
       ctx.fillStyle = '#ffffff'
       ctx.fillRect(0, 0, w, h)
       ctx.drawImage(bg, 0, 0, w, h)
@@ -105,9 +108,9 @@ export function downloadFile({ blob, filename }: ExportResult) {
 const safeName = (title: string) => (title.trim() || 'Taktiktafel').replace(/[^\p{L}\p{N} _-]+/gu, '').replace(/\s+/g, ' ').trim() || 'Taktiktafel'
 
 // ---------- PNG ----------
-export async function exportPNG(doc: BoardDoc, step: number, title: string): Promise<ExportResult> {
+export async function exportPNG(doc: BoardDoc, step: number, title: string, rf: Resolver = same): Promise<ExportResult> {
   const { w, h } = sizeFor(doc, 2400)
-  const r = await makeRenderer(doc, w, h)
+  const r = await makeRenderer(doc, w, h, false, rf)
   await r.draw(viewObjects(doc, step))
   const blob = await new Promise<Blob>((res, rej) => {
     try { r.canvas.toBlob((b) => (b ? res(b) : rej(new Error('Schritt "PNG erzeugen" lieferte kein Bild'))), 'image/png') } catch (e) { rej(e) }
@@ -123,15 +126,15 @@ export function canExportVideo() {
 
 // Video: zuerst der schnelle Weg (WebCodecs). Klappt der im Browser nicht (z. B. Firefox,
 // manche Safari-Versionen), wird die Animation in Echtzeit "abgefilmt" (MediaRecorder).
-export async function exportVideo(doc: BoardDoc, title: string, onProgress: (p: number) => void): Promise<ExportResult> {
+export async function exportVideo(doc: BoardDoc, title: string, onProgress: (p: number) => void, rf: Resolver = same): Promise<ExportResult> {
   if (typeof window.VideoEncoder !== 'undefined') {
-    try { return await exportVideoFast(doc, title, onProgress) } catch (e) { console.warn('WebCodecs-Video fehlgeschlagen, nehme Echtzeit-Aufnahme', e) }
+    try { return await exportVideoFast(doc, title, onProgress, rf) } catch (e) { console.warn('WebCodecs-Video fehlgeschlagen, nehme Echtzeit-Aufnahme', e) }
   }
   if (typeof MediaRecorder === 'undefined') throw new Error('video-unsupported')
-  return exportVideoRealtime(doc, title, onProgress)
+  return exportVideoRealtime(doc, title, onProgress, rf)
 }
 
-async function exportVideoRealtime(doc: BoardDoc, title: string, onProgress: (p: number) => void): Promise<ExportResult> {
+async function exportVideoRealtime(doc: BoardDoc, title: string, onProgress: (p: number) => void, rf: Resolver): Promise<ExportResult> {
   const fps = 25
   const { w, h } = sizeFor(doc, 1280)
   const speed = doc.speed ?? 1
@@ -140,7 +143,7 @@ async function exportVideoRealtime(doc: BoardDoc, title: string, onProgress: (p:
   const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
   const mime = types.find((t) => MediaRecorder.isTypeSupported(t))
   if (!mime) throw new Error('video-unsupported')
-  const r = await makeRenderer(doc, w, h)
+  const r = await makeRenderer(doc, w, h, false, rf)
   await r.draw(frameAt(doc, 0, speed))
   const stream = (r.canvas as HTMLCanvasElement & { captureStream(fps?: number): MediaStream }).captureStream(fps)
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 })
@@ -163,7 +166,7 @@ async function exportVideoRealtime(doc: BoardDoc, title: string, onProgress: (p:
   return { blob: new Blob(chunks, { type }), filename: `${safeName(title)}.${type === 'video/mp4' ? 'mp4' : 'webm'}` }
 }
 
-async function exportVideoFast(doc: BoardDoc, title: string, onProgress: (p: number) => void): Promise<ExportResult> {
+async function exportVideoFast(doc: BoardDoc, title: string, onProgress: (p: number) => void, rf: Resolver): Promise<ExportResult> {
   const fps = 30
   const { w, h } = sizeFor(doc, 1500)
   const speed = doc.speed ?? 1
@@ -194,7 +197,7 @@ async function exportVideoFast(doc: BoardDoc, title: string, onProgress: (p: num
   })
   enc.configure({ codec, width: w, height: h, bitrate: 6_000_000, framerate: fps })
 
-  const r = await makeRenderer(doc, w, h)
+  const r = await makeRenderer(doc, w, h, false, rf)
   for (let f = 0; f < frames; f++) {
     if (failure) throw failure
     await r.draw(frameAt(doc, f / fps, speed))
@@ -211,14 +214,14 @@ async function exportVideoFast(doc: BoardDoc, title: string, onProgress: (p: num
 }
 
 // ---------- GIF ----------
-export async function exportGIF(doc: BoardDoc, title: string, onProgress: (p: number) => void): Promise<ExportResult> {
+export async function exportGIF(doc: BoardDoc, title: string, onProgress: (p: number) => void, rf: Resolver = same): Promise<ExportResult> {
   const fps = 20 // 20 Bilder pro Sekunde = flüssig
   const { w, h } = sizeFor(doc, 720)
   const speed = doc.speed ?? 1
   const dur = totalDuration(doc, speed) + 0.6
   const frames = Math.ceil(dur * fps)
   const gif = GIFEncoder()
-  const r = await makeRenderer(doc, w, h, true)
+  const r = await makeRenderer(doc, w, h, true, rf)
   // Eine gemeinsame Farbpalette für alle Bilder (aus Anfang und Ende) -> kein Farbflimmern
   await r.draw(frameAt(doc, 0, speed))
   const a = r.ctx.getImageData(0, 0, w, h).data

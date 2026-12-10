@@ -37,6 +37,8 @@ export interface BoardObject {
   text?: string      // Inhalt eines Textfelds (Zeilenumbrüche erlaubt)
   textBg?: 'none' | 'dark' | 'light' // Hintergrund des Textfelds
   src?: string       // mit welchem Werkzeug erstellt (z. B. teamA) – für die gemerkte Farbe
+  roleId?: string    // verknüpft mit einer Rolle im Playbook (Name/Nummer kommen von dort)
+  playerId?: string  // direkt verknüpft mit einer Spielerin aus dem Kader
   hidden?: boolean   // in diesem Schritt ausgeblendet (Animation)
   fade?: number      // nur beim Anzeigen: Deckkraft beim Ein-/Ausblenden
 }
@@ -48,6 +50,7 @@ export interface BoardDoc {
   look: LookId
   globalSize: number         // Größe aller Spielsteine und Materialien zusammen
   objects: BoardObject[]
+  playbookId?: string        // zugeordnetes Playbook (für verknüpfte Rollen)
   steps?: Step[]             // Animation: Positionen je Schritt (leer = normale Grafik)
   loop?: boolean             // Animation endlos wiederholen
   speed?: number             // Abspieltempo (1 = normal)

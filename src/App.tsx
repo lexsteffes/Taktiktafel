@@ -10,6 +10,7 @@ import { t, type Lang } from './i18n'
 import { Login } from './auth/Login'
 import { Library } from './library/Library'
 import { Editor } from './editor/Editor'
+import { TeamPage } from './team/TeamPage'
 import { EMPTY_DOC, type BoardDoc } from './model'
 
 // Für "Als App installieren" am PC/Mac (Chrome, Edge)
@@ -22,6 +23,7 @@ function useHashRoute() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
+  if (hash === '#/team') return 'team'
   const m = hash.match(/^#\/g\/(.+)$/)
   return m ? m[1] : null
 }
@@ -76,6 +78,7 @@ export default function App() {
   if (session === undefined) return <div className="splash" />
   if (!session) return <Login lang={lang} setLang={setLang} />
 
+  if (boardId === 'team') return <TeamPage lang={lang} onBack={() => { window.location.hash = '' }} syncBadge={badge} />
   if (boardId) {
     return <EditorPage key={boardId} id={boardId} lang={lang} setLang={setLang} badge={badge} />
   }
@@ -83,6 +86,7 @@ export default function App() {
     <Library
       lang={lang} setLang={setLang} email={session.user.email ?? ''} syncBadge={badge}
       onOpen={(id) => { window.location.hash = `#/g/${id}` }}
+      onTeam={() => { window.location.hash = '#/team' }}
       onLogout={logout}
       installPrompt={install ? () => { install.prompt(); setInstall(null) } : null}
     />

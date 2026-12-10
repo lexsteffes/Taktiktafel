@@ -1,6 +1,7 @@
 // Bibliothek: links Ordner, rechts alle Grafiken als Vorschaukarten.
 import { useMemo, useState } from 'react'
-import { db, createBoard, createFolder, updateBoard, updateFolder, type BoardRow, type FolderRow } from '../data/db'
+import { db, createBoard, createFolder, updateBoard, updateFolder, type BoardRow, type FolderRow, type PlayerRow, type RoleRow } from '../data/db'
+import { makeRoster, resolve, type Roster } from '../data/roster'
 import { useLive } from '../data/useLive'
 import { scheduleSync } from '../data/sync'
 import { t, type Lang, type TextKey } from '../i18n'
@@ -15,16 +16,20 @@ interface Props {
   lang: Lang
   setLang: (l: Lang) => void
   onOpen: (id: string) => void
+  onTeam: () => void
   onLogout: () => void
   syncBadge: React.ReactNode
   email: string
   installPrompt: (() => void) | null
 }
 
-export function Library({ lang, setLang, onOpen, onLogout, syncBadge, email, installPrompt }: Props) {
+export function Library({ lang, setLang, onOpen, onTeam, onLogout, syncBadge, email, installPrompt }: Props) {
   const T = (k: TextKey, v?: Record<string, string | number>) => t(k, lang, v)
   const folders = useLive(() => db.folders.toArray().then((f) => f.filter((x) => !x.deleted).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name))), [], [] as FolderRow[])
   const boards = useLive(() => db.boards.toArray().then((b) => b.filter((x) => !x.deleted).sort((a, b) => b.updated_at.localeCompare(a.updated_at))), [], [] as BoardRow[])
+  const squad = useLive(() => db.players.toArray(), [], [] as PlayerRow[])
+  const roles = useLive(() => db.roles.toArray(), [], [] as RoleRow[])
+  const roster = useMemo(() => makeRoster(squad, roles), [squad, roles])
   const [active, setActive] = useState<string>(() => localStorage.getItem('taktiktafel.ordner') ?? ALL)
   const [query, setQuery] = useState('')
   const [menu, setMenu] = useState<string | null>(null)
@@ -115,6 +120,10 @@ export function Library({ lang, setLang, onOpen, onLogout, syncBadge, email, ins
           })}
           <button className="folder-add" onClick={newFolder}>+ {T('lib.newFolder')}</button>
         </nav>
+        <button className="team-link" onClick={onTeam}>
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="6" cy="5" r="2.5" /><path d="M1.5 14c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4" /><circle cx="11.5" cy="5.5" r="2" /><path d="M12 10c1.6.3 2.6 1.6 2.6 3.5" /></svg>
+          {T('team.nav')}
+        </button>
         <div className="lib-foot">
           {installPrompt && <button className="chip full" onClick={installPrompt}>{T('lib.install')}</button>}
           <div className="lang">
@@ -146,7 +155,7 @@ export function Library({ lang, setLang, onOpen, onLogout, syncBadge, email, ins
             {shown.map((b) => (
               <div key={b.id} className="card">
                 <button className="card-open" onClick={() => onOpen(b.id)}>
-                  <Thumb doc={b.data} />
+                  <Thumb doc={b.data} roster={roster} />
                   <span className="card-badge">{b.kind === 'animation' ? T('lib.animation') : T('lib.graphic')}</span>
                 </button>
                 <div className="card-foot">
@@ -180,12 +189,12 @@ export function Library({ lang, setLang, onOpen, onLogout, syncBadge, email, ins
 }
 
 // Kleine Vorschau einer Grafik
-function Thumb({ doc }: { doc: BoardDoc }) {
+function Thumb({ doc, roster }: { doc: BoardDoc; roster: Roster }) {
   const d = { ...EMPTY_DOC, ...doc }
   return (
     <div className="thumb">
       <Pitch view={d.view} orientation={d.orientation} direction={d.direction} look={d.look}>
-        {({ u, counter }) => byLayer(viewObjects(d, 0).filter((o) => !o.hidden)).map((o) => (
+        {({ u, counter }) => byLayer(viewObjects(d, 0).filter((o) => !o.hidden).map((o) => resolve(o, roster))).map((o) => (
           <BoardItem key={o.id} obj={o} k={1.0 * d.globalSize} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
         ))}
       </Pitch>

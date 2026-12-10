@@ -8,7 +8,7 @@
 // Bei einem Konflikt (auf zwei Geräten dasselbe geändert) gewinnt die neuere Änderung.
 
 import { supabase } from '../lib/supabase'
-import { db, type BoardRow, type FolderRow } from './db'
+import { db, type BoardRow, type FolderRow, type PlaybookRow, type PlayerRow, type RoleRow } from './db'
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'error'
 type Listener = (s: SyncState) => void
@@ -49,6 +49,24 @@ async function syncOnce() {
       id: r.id, folder_id: r.folder_id, playbook_id: r.playbook_id, title: r.title, kind: r.kind,
       data: r.data, updated_at: r.updated_at, deleted: r.deleted,
     }))
+    await push('players', await db.players.where('dirty').equals(1).toArray(), (r: PlayerRow) => ({
+      id: r.id, name: r.name, number: r.number, position: r.position, photo: r.photo, sort: r.sort, updated_at: r.updated_at, deleted: r.deleted,
+    }))
+    await push('playbooks', await db.playbooks.where('dirty').equals(1).toArray(), (r: PlaybookRow) => ({
+      id: r.id, name: r.name, formation: r.formation, updated_at: r.updated_at, deleted: r.deleted,
+    }))
+    await push('roles', await db.roles.where('dirty').equals(1).toArray(), (r: RoleRow) => ({
+      id: r.id, playbook_id: r.playbook_id, label: r.label, player_id: r.player_id, x: r.x, y: r.y, sort: r.sort, updated_at: r.updated_at, deleted: r.deleted,
+    }))
+    await pull<PlayerRow>(user, 'players', (r) => ({
+      id: r.id, name: r.name, number: r.number, position: r.position, photo: r.photo, sort: r.sort ?? 0, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
+    }))
+    await pull<PlaybookRow>(user, 'playbooks', (r) => ({
+      id: r.id, name: r.name, formation: r.formation, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
+    }))
+    await pull<RoleRow>(user, 'roles', (r) => ({
+      id: r.id, playbook_id: r.playbook_id, label: r.label, player_id: r.player_id, x: r.x, y: r.y, sort: r.sort ?? 0, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
+    }))
     await pull<FolderRow>(user, 'folders', (r) => ({
       id: r.id, name: r.name, sort: r.sort, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
     }))
@@ -67,11 +85,14 @@ async function syncOnce() {
 }
 
 // ---------- 1. Hochladen ----------
-async function push<R extends { id: string; updated_at: string }>(table: 'folders' | 'boards', rows: R[], toRemote: (r: R) => object) {
+type LocalTable = 'folders' | 'boards' | 'players' | 'playbooks' | 'roles'
+const remoteName = (t: LocalTable) => (t === 'roles' ? 'playbook_roles' : t)
+
+async function push<R extends { id: string; updated_at: string }>(table: LocalTable, rows: R[], toRemote: (r: R) => object) {
   if (!rows.length) return
   for (let i = 0; i < rows.length; i += 50) {
     const chunk = rows.slice(i, i + 50)
-    const { error } = await supabase.from(table).upsert(chunk.map(toRemote), { onConflict: 'id' })
+    const { error } = await supabase.from(remoteName(table)).upsert(chunk.map(toRemote), { onConflict: 'id' })
     if (error) throw error
     // nur als "erledigt" markieren, wenn sich die Zeile seitdem nicht wieder geändert hat
     const local = db.table(table)
@@ -86,10 +107,10 @@ async function push<R extends { id: string; updated_at: string }>(table: 'folder
 
 // ---------- 2. Herunterladen ----------
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function pull<R extends { id: string; updated_at: string; dirty: 0 | 1 }>(user: string, table: 'folders' | 'boards', toLocal: (r: any) => R) {
+async function pull<R extends { id: string; updated_at: string; dirty: 0 | 1 }>(user: string, table: LocalTable, toLocal: (r: any) => R) {
   let since = localStorage.getItem(pullKey(user, table)) ?? '1970-01-01T00:00:00Z'
   for (;;) {
-    const { data, error } = await supabase.from(table).select('*').gt('synced_at', since).order('synced_at').limit(200)
+    const { data, error } = await supabase.from(remoteName(table)).select('*').gt('synced_at', since).order('synced_at').limit(200)
     if (error) throw error
     if (!data?.length) break
     const local = db.table(table)
@@ -109,7 +130,7 @@ async function pull<R extends { id: string; updated_at: string; dirty: 0 | 1 }>(
 
 // Nach dem Abmelden vergessen, wie weit abgeglichen wurde
 export function resetSyncMarks(user: string) {
-  for (const t of ['folders', 'boards']) localStorage.removeItem(pullKey(user, t))
+  for (const t of ['folders', 'boards', 'players', 'playbooks', 'roles']) localStorage.removeItem(pullKey(user, t))
 }
 
 // ---------- Automatisch abgleichen ----------

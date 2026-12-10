@@ -7,6 +7,9 @@ import type { ViewId } from '../pitch/geometry'
 import { t, type Lang, type TextKey } from '../i18n'
 import { BoardItem, type HandleKind } from '../board/Objects'
 import { useHistory } from '../board/useHistory'
+import { db, type PlaybookRow, type PlayerRow, type RoleRow } from '../data/db'
+import { useLive } from '../data/useLive'
+import { makeRoster, resolve } from '../data/roster'
 import { addStep, applyEdit, deleteStep, frameAt, resetToFirst, setStepDur, setVisibility, totalDuration, viewObjects, type VisMode } from '../anim/timeline'
 import { canExportVideo, canShareFile, downloadFile, exportGIF, exportPNG, exportVideo, shareFile, type ExportResult } from '../export/exporter'
 import {
@@ -72,6 +75,12 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const [exportMenu, setExportMenu] = useState(false)
   const [exporting, setExporting] = useState<null | { label: string; p: number; result?: ExportResult; error?: string }>(null)
   const objsOf = (d: BoardDoc) => viewObjects(d, stepRef.current)
+  // Kader & Playbooks (live aus der lokalen Datenbank)
+  const squad = useLive(() => db.players.toArray().then((a) => a.filter((p) => !p.deleted).sort((a, b) => (a.number ?? 999) - (b.number ?? 999))), [], [] as PlayerRow[])
+  const allRoles = useLive(() => db.roles.toArray().then((a) => a.filter((r) => !r.deleted).sort((a, b) => a.sort - b.sort)), [], [] as RoleRow[])
+  const books = useLive(() => db.playbooks.toArray().then((a) => a.filter((b) => !b.deleted)), [], [] as PlaybookRow[])
+  const roster = useMemo(() => makeRoster(squad, allRoles), [squad, allRoles])
+  const rf = (o: BoardObject) => resolve(o, roster)
   // Kurzer Hinweis (verschwindet nach 2,5 s, damit er nichts auf dem Feld verdeckt)
   const [toast, setToast] = useState<string | null>(null)
   const [marquee, setMarquee] = useState<null | { x0: number; y0: number; x1: number; y1: number }>(null)
@@ -367,9 +376,9 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     const label = kind === 'png' ? T('exp.png') : kind === 'mp4' ? T('exp.mp4') : T('exp.gif')
     setExporting({ label, p: 0 })
     try {
-      const result = kind === 'png' ? await exportPNG(latest.current, stepRef.current, title)
-        : kind === 'mp4' ? await exportVideo(latest.current, title, (p) => setExporting({ label, p }))
-        : await exportGIF(latest.current, title, (p) => setExporting({ label, p }))
+      const result = kind === 'png' ? await exportPNG(latest.current, stepRef.current, title, rf)
+        : kind === 'mp4' ? await exportVideo(latest.current, title, (p) => setExporting({ label, p }), rf)
+        : await exportGIF(latest.current, title, (p) => setExporting({ label, p }), rf)
       setExporting({ label, p: 1, result })
     } catch (err) {
       const e = err as Error
@@ -411,11 +420,38 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   }
 
   // Nummern ein/aus: beim Einschalten bekommen alle markierten ohne Nummer die nächste freie
+  // Spielerin mit einer Rolle / Kaderspielerin verknüpfen oder lösen
+  const linkTo = (value: string) => {
+    const [type, id] = value.split(':')
+    update((o) => {
+      if (o.kind !== 'player') return o
+      if (!type) {
+        // lösen: aktuellen Namen/Nummer als feste Werte übernehmen
+        const shown = rf(o)
+        return { ...o, roleId: undefined, playerId: undefined, number: shown.number ?? '', name: shown.name ?? '' }
+      }
+      const base = { ...o, roleId: type === 'role' ? id : undefined, playerId: type === 'player' ? id : undefined }
+      return { ...base, number: o.number ? '#' : '#', name: o.name || '#' }
+    })
+  }
+  const insertLineup = () => {
+    if (!doc.playbookId) return
+    const rs = allRoles.filter((r) => r.playbook_id === doc.playbookId)
+    const existing = new Set(objsOf(latest.current).map((o) => o.roleId).filter(Boolean))
+    const created = rs.filter((r) => !existing.has(r.id)).map((r) => ({
+      ...makeObject(r.label.startsWith('TW') ? 'keeper' : 'teamA', r.x, r.y, lastSize.player ?? 1, colorOf(r.label.startsWith('TW') ? 'keeper' : 'teamA')),
+      roleId: r.id, number: '#', name: '#',
+    }))
+    if (!created.length) return
+    commit(replaceObjects([...objsOf(latest.current), ...created]))
+    setSelected(created.map((c) => c.id))
+  }
+
   const toggleNumbers = (on: boolean) => {
     const objs = objsOf(latest.current)
     if (!on) return update((o) => (o.kind === 'player' ? { ...o, number: '' } : o))
     let next = Math.max(0, ...objs.filter((o) => o.kind === 'player').map((o) => Number(o.number) || 0)) + 1
-    update((o) => (o.kind === 'player' && !o.number ? { ...o, number: String(next++) } : o))
+    update((o) => (o.kind === 'player' && !o.number ? { ...o, number: o.roleId || o.playerId ? '#' : String(next++) } : o))
   }
 
   const players = sel.filter((o) => o.kind === 'player')
@@ -441,7 +477,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const steps = doc.steps ?? []
   const isAnim = steps.length > 1
   const shownObjs = playing ? frameAt(doc, playT, doc.speed ?? 1) : viewObjs.map((o) => (o.hidden ? { ...o, fade: 0.3 } : o))
-  const ordered = [...shownObjs].sort((a, b) => layer(a) - layer(b))
+  const ordered = [...shownObjs].map(rf).sort((a, b) => layer(a) - layer(b))
   // Geisterbild: wo Spielsteine im vorherigen Schritt standen
   const ghosts = !playing && step > 0 ? viewObjects(doc, step - 1).filter((g) => {
     const now = viewObjs.find((o) => o.id === g.id)
@@ -593,7 +629,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                   <>
                     {ghosts.map((g) => (
                       <g key={'ghost-' + g.id} pointerEvents="none">
-                        <BoardItem obj={{ ...g, fade: 0.28, name: '' }} k={k} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
+                        <BoardItem obj={{ ...rf(g), fade: 0.28, name: '' }} k={k} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
                       </g>
                     ))}
                     {ordered.map((o) => (
@@ -717,6 +753,34 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                       </label>
 
                       {single?.kind === 'player' && (
+                        <label className="field">{T('link.title')}
+                          <select value={single.roleId ? 'role:' + single.roleId : single.playerId ? 'player:' + single.playerId : ''}
+                            onChange={(e) => linkTo(e.target.value)}>
+                            <option value="">{T('link.free')}</option>
+                            {doc.playbookId && (
+                              <optgroup label={T('link.roles')}>
+                                {allRoles.filter((r) => r.playbook_id === doc.playbookId).map((r) => {
+                                  const p = r.player_id ? squad.find((x) => x.id === r.player_id) : undefined
+                                  return <option key={r.id} value={'role:' + r.id}>{r.label}{p ? ` – ${p.name}` : ''}</option>
+                                })}
+                              </optgroup>
+                            )}
+                            <optgroup label={T('link.players')}>
+                              {squad.map((p) => <option key={p.id} value={'player:' + p.id}>{p.number != null ? p.number + ' · ' : ''}{p.name}</option>)}
+                            </optgroup>
+                          </select>
+                        </label>
+                      )}
+                      {single?.kind === 'player' && (single.roleId || single.playerId) && (
+                        <>
+                          <p className="hint small-top">{T('link.linkedTo')}</p>
+                          <label className="switch">
+                            <input type="checkbox" checked={!!single.name} onChange={(e) => update((o) => ({ ...o, name: e.target.checked ? '#' : '' }))} />
+                            <span>{T('link.showName')}</span>
+                          </label>
+                        </>
+                      )}
+                      {single?.kind === 'player' && !single.roleId && !single.playerId && (
                         <div className="row">
                           {single.number ? (
                             <label className="field narrow">{T('label.number')}
@@ -848,6 +912,15 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                     <button key={d} className={doc.direction === d ? 'on' : ''} onClick={() => setDocField('direction', d)} aria-label={d}>{arrow}</button>
                   ))}
                 </div>
+              </Field>
+              <Field label={T('link.playbook')}>
+                <label className="field">
+                  <select value={doc.playbookId ?? ''} onChange={(e) => setDocField('playbookId', e.target.value || undefined)}>
+                    <option value="">{T('link.none')}</option>
+                    {books.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                </label>
+                {doc.playbookId && <button className="chip full" onClick={insertLineup}>{T('link.lineup')}</button>}
               </Field>
               <Field label={T('label.look')}>
                 <div className="grid2">
