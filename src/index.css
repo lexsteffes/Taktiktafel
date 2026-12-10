@@ -1,13 +1,14 @@
 /* Grundfarben der App – an einer Stelle, damit man sie leicht ändern kann */
 :root {
-  --bg: #0E1116;
-  --surface: #161B22;
-  --surface2: #1F2630;
-  --border: #2A323D;
-  --text: #E6EAF0;
-  --muted: #9AA4B2;
-  --accent: #FFB020;
-  --danger: #F06A6F;
+  --bg: #F3F4F6;
+  --surface: #FFFFFF;
+  --surface2: #EDEFF3;
+  --border: #DCE0E5;
+  --text: #1A1D21;
+  --muted: #5F6B7A;
+  --accent: #E08A00;
+  --accent-text: #A65A00;
+  --danger: #C8323A;
   font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -47,15 +48,15 @@ input { font: inherit; }
   width: 68px; min-height: 62px; border: 0; border-radius: 12px; background: transparent; color: var(--muted);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 2px;
 }
-.rail-btn.on { background: var(--surface2); color: var(--accent); }
+.rail-btn.on { background: #FFF4E0; color: var(--accent-text); }
 .rail-icon { height: 24px; display: flex; align-items: center; justify-content: center; }
 .rail-label { font-size: 11px; font-weight: 500; text-align: center; line-height: 1.15; }
-.dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; display: block; }
+.dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--border); display: block; }
 
 .flyout {
   position: absolute; left: 74px; top: 0; z-index: 10; width: 220px; padding: 6px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-  box-shadow: 0 12px 30px rgba(0,0,0,0.45); display: flex; flex-direction: column; gap: 2px;
+  box-shadow: 0 12px 30px rgba(0,0,0,0.14); display: flex; flex-direction: column; gap: 2px;
 }
 .flyout-item {
   display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 8px;
@@ -68,8 +69,8 @@ input { font: inherit; }
 .pitch-frame { flex: 1; display: flex; min-height: 0; }
 .toast {
   position: absolute; top: 24px; left: 50%; transform: translateX(-50%); z-index: 5;
-  background: rgba(14,17,22,0.85); border: 1px solid var(--border); padding: 8px 14px; border-radius: 20px;
-  font-size: 13px; pointer-events: none;
+  background: #fff; border: 1px solid var(--border); padding: 8px 14px; border-radius: 20px;
+  font-size: 13px; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,0.08);
 }
 .pitch-lines, .pitch-lines * { vector-effect: non-scaling-stroke; }
 
@@ -80,7 +81,7 @@ input { font: inherit; }
 }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; background: var(--bg); border-radius: 10px; margin-bottom: 16px; }
 .tabs button { height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-weight: 600; font-size: 14px; }
-.tabs button.on { background: var(--surface2); color: var(--text); }
+.tabs button.on { background: #fff; color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
 
 .stack { display: flex; flex-direction: column; gap: 16px; }
 .section-title { font-weight: 600; font-size: 15px; }
@@ -99,7 +100,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 2px 0; width: 100%;
 .segmented.four { grid-template-columns: repeat(4, 1fr); }
 .segmented.four button { font-size: 18px; }
 .segmented button { min-height: 38px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; }
-.segmented button.on { background: var(--surface2); color: var(--text); }
+.segmented button.on { background: #fff; color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
 .segmented button.danger { color: var(--danger); }
 
 .row { display: flex; gap: 8px; }
@@ -151,7 +152,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 .row.between { justify-content: space-between; align-items: center; }
 .switch { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
 .switch input { width: 20px; height: 20px; accent-color: var(--accent); }
-.link { border: 0; background: none; color: var(--accent); font-size: 13px; padding: 4px 0; }
+.link { border: 0; background: none; color: var(--accent-text); font-size: 13px; padding: 4px 0; }
 .custom-color { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .custom-color input { width: 36px; height: 30px; border: 1px solid var(--border); border-radius: 8px; background: none; padding: 0; }
 .chip.full { width: 100%; margin-top: 8px; }
@@ -170,8 +171,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 /* Gradanzeige beim Linienzeichnen */
 .measure {
   position: absolute; z-index: 6; pointer-events: none; padding: 6px 10px; border-radius: 8px;
-  background: rgba(14,17,22,0.88); border: 1px solid var(--border); font-size: 14px; font-weight: 600;
+  background: rgba(26,29,33,0.9); color: #fff; border: 0; font-size: 14px; font-weight: 600;
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 
-.icon-btn.on { background: var(--surface2); color: var(--accent); }
+.icon-btn.on { background: #FFF4E0; color: var(--accent-text); }
