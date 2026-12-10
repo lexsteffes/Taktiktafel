@@ -63,6 +63,16 @@ export default function App() {
   const [tab, setTab] = useState<'selection' | 'field'>('selection')
   const [flyout, setFlyout] = useState<Flyout>(null)
   const [marquee, setMarquee] = useState<null | { x0: number; y0: number; x1: number; y1: number }>(null)
+  // Zuletzt eingestellte Größe je Objektart – neue Objekte übernehmen sie
+  const [lastSize, setLastSize] = useState<Record<string, number>>(() => {
+    try { return JSON.parse(localStorage.getItem('taktiktafel.groessen') || '{}') } catch { return {} }
+  })
+  useEffect(() => { try { localStorage.setItem('taktiktafel.groessen', JSON.stringify(lastSize)) } catch { /* egal */ } }, [lastSize])
+  const rememberSizes = () => {
+    const next = { ...lastSize }
+    latest.current.objects.filter((o) => selected.includes(o.id) && o.kind !== 'zone').forEach((o) => { next[o.kind] = o.size })
+    setLastSize(next)
+  }
 
   const groupRef = useRef<SVGGElement>(null)
   const photoInput = useRef<HTMLInputElement>(null)
@@ -119,7 +129,7 @@ export default function App() {
     setFlyout(null)
     const p = toPitch(e)
     if (tool.includes(':')) {
-      const obj = makeDrawing(tool as DrawTool, p)
+      const obj = { ...makeDrawing(tool as DrawTool, p), size: tool.startsWith('line:') ? lastSize.line ?? 1 : 1 }
       gesture.current = { type: 'draw', before: latest.current, id: obj.id }
       preview(replaceObjects([...latest.current.objects, obj]))
       setSelected([obj.id])
@@ -127,7 +137,8 @@ export default function App() {
       return
     }
     if (tool !== 'select') {
-      const obj = makeObject(tool as PlaceTool, p.x, p.y)
+      const kind = tool === 'teamA' || tool === 'teamB' || tool === 'keeper' ? 'player' : tool
+      const obj = makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1)
       commit(replaceObjects([...latest.current.objects, obj]))
       setSelected([obj.id])
       return
@@ -255,7 +266,7 @@ export default function App() {
       preview(replaceObjects(latest.current.objects.map((o) => (selected.includes(o.id) ? fn(o) : o))))
     },
   }
-  const sliderEvents = { onPointerDown: slider.start, onPointerUp: slider.end, onKeyUp: slider.end, onTouchEnd: slider.end }
+  const stepperEvents = { onStart: slider.start, onEnd: slider.end }
 
   const onPhoto = async (file: File | undefined) => {
     if (!file) return
@@ -493,9 +504,9 @@ export default function App() {
 
                   {zones.length > 0 && (
                     <>
-                      <Field label={`${T('label.opacity')} · ${Math.round((zones[0].opacity ?? 0.25) * 100)} %`}>
-                        <input type="range" min={0} max={0.8} step={0.05} value={zones[0].opacity ?? 0.25} {...sliderEvents}
-                          onChange={(e) => slider.live((o) => (o.kind === 'zone' ? { ...o, opacity: Number(e.target.value) } : o))} />
+                      <Field label={T('label.opacity')}>
+                        <Stepper value={zones[0].opacity ?? 0.25} min={0} max={0.8} step={0.05} factor={100} unit="%" {...stepperEvents}
+                          onLive={(v) => slider.live((o) => (o.kind === 'zone' ? { ...o, opacity: v } : o))} />
                       </Field>
                       <Field label={T('label.border')}>
                         <div className="segmented three">
@@ -508,16 +519,17 @@ export default function App() {
                   )}
 
                   {(tokens.length > 0 || lines.length > 0) && (
-                    <Field label={`${lines.length && !tokens.length ? T('label.thickness') : T('size.selection')} · ${Math.round((sel.find((o) => o.kind !== 'zone')?.size ?? 1) * 100)} %`}>
-                      <input type="range" min={0.4} max={2.5} step={0.05} value={sel.find((o) => o.kind !== 'zone')?.size ?? 1} {...sliderEvents}
-                        onChange={(e) => slider.live((o) => (o.kind === 'zone' ? o : { ...o, size: Number(e.target.value) }))} />
+                    <Field label={lines.length && !tokens.length ? T('label.thickness') : T('size.selection')}>
+                      <Stepper value={sel.find((o) => o.kind !== 'zone')?.size ?? 1} min={0.3} max={3} step={0.05} factor={100} unit="%"
+                        onStart={slider.start} onEnd={() => { slider.end(); rememberSizes() }}
+                        onLive={(v) => slider.live((o) => (o.kind === 'zone' ? o : { ...o, size: v }))} />
                     </Field>
                   )}
 
                   {rotatables.length > 0 && (
-                    <Field label={`${T('label.rotation')} · ${(((rotatables[0].rotation % 360) + 360) % 360)}°`}>
-                      <input type="range" min={0} max={355} step={5} value={((rotatables[0].rotation % 360) + 360) % 360} {...sliderEvents}
-                        onChange={(e) => slider.live((o) => (isRotatable(o) ? { ...o, rotation: Number(e.target.value) } : o))} />
+                    <Field label={T('label.rotation')}>
+                      <Stepper value={((rotatables[0].rotation % 360) + 360) % 360} min={0} max={359} step={5} factor={1} unit="°" {...stepperEvents}
+                        onLive={(v) => slider.live((o) => (isRotatable(o) ? { ...o, rotation: v } : o))} />
                     </Field>
                   )}
 
@@ -529,9 +541,9 @@ export default function App() {
               )}
 
               <hr />
-              <Field label={`${T('size.all')} · ${Math.round(doc.globalSize * 100)} %`}>
-                <input type="range" min={0.4} max={2} step={0.05} value={doc.globalSize} {...sliderEvents}
-                  onChange={(e) => { if (!sliderBefore.current) sliderBefore.current = latest.current; preview({ ...latest.current, globalSize: Number(e.target.value) }) }} />
+              <Field label={T('size.all')}>
+                <Stepper value={doc.globalSize} min={0.3} max={3} step={0.05} factor={100} unit="%" {...stepperEvents}
+                  onLive={(v) => { if (!sliderBefore.current) sliderBefore.current = latest.current; preview({ ...latest.current, globalSize: v }) }} />
               </Field>
               <p className="hint small">{T('hint.allSize')}</p>
             </div>
@@ -575,6 +587,31 @@ export default function App() {
           )}
         </aside>
       </div>
+    </div>
+  )
+}
+
+// Regler mit −/+ Knöpfen und Zahlenfeld (für genaue Werte)
+function Stepper({ value, min, max, step, factor, unit, onStart, onLive, onEnd }: {
+  value: number; min: number; max: number; step: number; factor: number; unit: string
+  onStart: () => void; onLive: (v: number) => void; onEnd: () => void
+}) {
+  const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step))
+  const setOnce = (v: number) => { onStart(); onLive(clamp(v)); onEnd() }
+  const shown = Math.round(value * factor)
+  return (
+    <div className="stepper">
+      <button aria-label="−" onClick={() => setOnce(value - step)}>−</button>
+      <input type="range" min={min} max={max} step={step} value={value}
+        onPointerDown={onStart} onPointerUp={onEnd} onKeyUp={onEnd} onTouchEnd={onEnd}
+        onChange={(e) => onLive(Number(e.target.value))} />
+      <button aria-label="+" onClick={() => setOnce(value + step)}>+</button>
+      <label className="num">
+        <input key={shown} type="number" inputMode="numeric" defaultValue={shown}
+          onBlur={(e) => { const n = Number(e.target.value); if (!Number.isNaN(n) && n !== shown) { onStart(); onLive(Math.min(max, Math.max(min, n / factor))); onEnd() } }}
+          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+        <span>{unit}</span>
+      </label>
     </div>
   )
 }

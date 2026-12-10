@@ -6,7 +6,7 @@
 //  hu = Bildschirm-Einheit für Griffe und Linienstärke (bleibt beim Zoomen gleich)
 
 import type { PointerEvent } from 'react'
-import { darker, textOn, type BoardObject, type Pt } from '../model'
+import { darker, lighter, textOn, type BoardObject, type Pt } from '../model'
 
 export type HandleKind = 'p0' | 'p1' | 'mid' | 'rotate'
 
@@ -79,16 +79,10 @@ function Shape({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
   switch (obj.kind) {
     case 'player': return <Player obj={obj} textTurn={textTurn} />
     case 'ball': return <Ball />
-    case 'cone': // Markierungshaube: flache Kuppel mit Loch, einfarbig
-      return (
-        <g>
-          <circle r={0.68} fill={c} stroke={edge} strokeWidth={0.07} />
-          <circle r={0.42} fill="none" stroke={darker(c, 0.12)} strokeWidth={0.06} />
-          <circle r={0.16} fill={darker(c, 0.5)} />
-        </g>
-      )
+    case 'cone': // Markierungshaube, leicht von schräg oben gesehen (wie auf dem Platz)
+      return <DomeCone id={obj.id} c={c} />
     case 'disc': // flacher Markierungsteller
-      return <circle r={0.55} fill="none" stroke={c} strokeWidth={0.26} />
+      return <FlatDisc id={obj.id} c={c} />
     case 'pole': // Slalomstange von oben: Fuß + Stange
       return (
         <g>
@@ -197,6 +191,52 @@ function Player({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
           </text>
         )}
       </g>
+    </g>
+  )
+}
+
+function DomeCone({ id, c }: { id: string; c: string }) {
+  const g = `cone-${id}`
+  // Grundfläche ist eine flache Ellipse, darüber eine abgerundete Kuppel mit kleiner Spitze
+  const body = 'M-0.78 0.22 C-0.7 0.02 -0.42 -0.34 -0.2 -0.47 Q0 -0.56 0.2 -0.47 C0.42 -0.34 0.7 0.02 0.78 0.22 Q0 0.5 -0.78 0.22 Z'
+  return (
+    <g>
+      <defs>
+        <linearGradient id={g} x1="0" y1="-0.55" x2="0" y2="0.4" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor={lighter(c, 0.38)} />
+          <stop offset="0.45" stopColor={c} />
+          <stop offset="1" stopColor={darker(c, 0.3)} />
+        </linearGradient>
+        <linearGradient id={`${g}-s`} x1="-0.8" y1="0" x2="0.8" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#000" stopOpacity="0.18" />
+          <stop offset="0.4" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.22" />
+        </linearGradient>
+      </defs>
+      <ellipse cx={0.08} cy={0.32} rx={0.86} ry={0.26} fill="#000" opacity={0.22} />
+      <path d={body} fill={`url(#${g})`} />
+      <path d={body} fill={`url(#${g}-s)`} />
+      <ellipse cx={0} cy={-0.47} rx={0.17} ry={0.06} fill={darker(c, 0.45)} />
+      <path d="M-0.45 -0.2 Q-0.3 -0.38 -0.12 -0.42" fill="none" stroke="#fff" strokeOpacity={0.45} strokeWidth={0.06} strokeLinecap="round" />
+      <path d="M-0.78 0.22 Q0 0.5 0.78 0.22" fill="none" stroke={darker(c, 0.4)} strokeWidth={0.04} />
+    </g>
+  )
+}
+
+function FlatDisc({ id, c }: { id: string; c: string }) {
+  const g = `disc-${id}`
+  return (
+    <g>
+      <defs>
+        <radialGradient id={g} cx="0.4" cy="0.35" r="0.75">
+          <stop offset="0" stopColor={lighter(c, 0.35)} />
+          <stop offset="0.6" stopColor={c} />
+          <stop offset="1" stopColor={darker(c, 0.18)} />
+        </radialGradient>
+      </defs>
+      <ellipse cx={0.06} cy={0.12} rx={0.66} ry={0.4} fill="#000" opacity={0.2} />
+      <ellipse rx={0.62} ry={0.36} fill={`url(#${g})`} stroke={darker(c, 0.3)} strokeWidth={0.035} />
+      <ellipse rx={0.42} ry={0.22} fill="none" stroke={darker(c, 0.12)} strokeWidth={0.03} strokeOpacity={0.7} />
     </g>
   )
 }

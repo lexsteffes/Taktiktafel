@@ -67,6 +67,12 @@ export function darker(color: string, f = 0.32): string {
   return `rgb(${r},${g},${b})`
 }
 
+// Etwas hellere Variante (für Lichtkanten)
+export function lighter(color: string, f = 0.35): string {
+  const [r, g, b] = rgb(color).map((v) => Math.round(v + (255 - v) * f))
+  return `rgb(${r},${g},${b})`
+}
+
 // Werkzeuge zum Platzieren / Zeichnen
 export type PlaceTool = 'teamA' | 'teamB' | 'keeper' | Exclude<ObjKind, 'player' | 'line' | 'zone'>
 export type DrawTool = `line:${LineStyle}` | `zone:${ZoneShape}`
@@ -89,12 +95,12 @@ export function newId(): string {
   return Date.now().toString(36) + '-' + counter.toString(36) + '-' + Math.random().toString(36).slice(2, 6)
 }
 
-export function makeObject(tool: PlaceTool, x: number, y: number): BoardObject {
+export function makeObject(tool: PlaceTool, x: number, y: number, size = 1): BoardObject {
   const color = DEFAULT_COLOR[tool]
   if (tool === 'teamA' || tool === 'teamB' || tool === 'keeper') {
-    return { id: newId(), kind: 'player', x, y, size: 1, rotation: 0, color, number: '', name: '', shape: 'circle' }
+    return { id: newId(), kind: 'player', x, y, size, rotation: 0, color, number: '', name: '', shape: 'circle' }
   }
-  return { id: newId(), kind: tool, x, y, size: 1, rotation: 0, color }
+  return { id: newId(), kind: tool, x, y, size, rotation: 0, color }
 }
 
 export function makeDrawing(tool: DrawTool, p: Pt): BoardObject {
