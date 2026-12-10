@@ -110,10 +110,54 @@ export async function exportPNG(doc: BoardDoc, step: number, title: string): Pro
 }
 
 // ---------- Video (MP4) ----------
-export function canExportVideo() { return typeof window.VideoEncoder !== 'undefined' }
 
+export function canExportVideo() {
+  return typeof window.VideoEncoder !== 'undefined' || (typeof MediaRecorder !== 'undefined' && 'captureStream' in HTMLCanvasElement.prototype)
+}
+
+// Video: zuerst der schnelle Weg (WebCodecs). Klappt der im Browser nicht (z. B. Firefox,
+// manche Safari-Versionen), wird die Animation in Echtzeit "abgefilmt" (MediaRecorder).
 export async function exportVideo(doc: BoardDoc, title: string, onProgress: (p: number) => void): Promise<ExportResult> {
-  if (!canExportVideo()) throw new Error('video-unsupported')
+  if (typeof window.VideoEncoder !== 'undefined') {
+    try { return await exportVideoFast(doc, title, onProgress) } catch (e) { console.warn('WebCodecs-Video fehlgeschlagen, nehme Echtzeit-Aufnahme', e) }
+  }
+  if (typeof MediaRecorder === 'undefined') throw new Error('video-unsupported')
+  return exportVideoRealtime(doc, title, onProgress)
+}
+
+async function exportVideoRealtime(doc: BoardDoc, title: string, onProgress: (p: number) => void): Promise<ExportResult> {
+  const fps = 25
+  const { w, h } = sizeFor(doc, 1280)
+  const speed = doc.speed ?? 1
+  const dur = totalDuration(doc, speed) + 0.6
+  const frames = Math.ceil(dur * fps)
+  const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+  const mime = types.find((t) => MediaRecorder.isTypeSupported(t))
+  if (!mime) throw new Error('video-unsupported')
+  const r = await makeRenderer(doc, w, h)
+  await r.draw(frameAt(doc, 0, speed))
+  const stream = (r.canvas as HTMLCanvasElement & { captureStream(fps?: number): MediaStream }).captureStream(fps)
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 })
+  const chunks: Blob[] = []
+  rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
+  const stopped = new Promise<void>((res) => { rec.onstop = () => res() })
+  rec.start(200)
+  const start = performance.now()
+  for (let f = 0; f < frames; f++) {
+    await r.draw(frameAt(doc, f / fps, speed))
+    const wait = start + (f + 1) * (1000 / fps) - performance.now()
+    if (wait > 0) await new Promise((res) => setTimeout(res, wait))
+    onProgress((f + 1) / frames)
+  }
+  await new Promise((res) => setTimeout(res, 250))
+  rec.stop()
+  await stopped
+  stream.getTracks().forEach((t) => t.stop())
+  const type = mime.split(';')[0]
+  return { blob: new Blob(chunks, { type }), filename: `${safeName(title)}.${type === 'video/mp4' ? 'mp4' : 'webm'}` }
+}
+
+async function exportVideoFast(doc: BoardDoc, title: string, onProgress: (p: number) => void): Promise<ExportResult> {
   const fps = 30
   const { w, h } = sizeFor(doc, 1500)
   const speed = doc.speed ?? 1
@@ -131,7 +175,17 @@ export async function exportVideo(doc: BoardDoc, title: string, onProgress: (p: 
   const target = new ArrayBufferTarget()
   const muxer = new Muxer({ target, video: { codec: 'avc', width: w, height: h }, fastStart: 'in-memory' })
   let failure: unknown = null
-  const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failure = e } })
+  let gotConfig = false
+  const enc = new VideoEncoder({
+    output: (chunk, meta) => {
+      if (failure) return
+      // Manche Browser liefern die nötigen Video-Infos nicht mit -> anderer Weg
+      if (!gotConfig && !meta?.decoderConfig) { failure = new Error('no-decoder-config'); return }
+      gotConfig = true
+      try { muxer.addVideoChunk(chunk, meta) } catch (e) { failure = e }
+    },
+    error: (e) => { failure = e },
+  })
   enc.configure({ codec, width: w, height: h, bitrate: 6_000_000, framerate: fps })
 
   const r = await makeRenderer(doc, w, h)
@@ -145,6 +199,7 @@ export async function exportVideo(doc: BoardDoc, title: string, onProgress: (p: 
     onProgress((f + 1) / frames)
   }
   await enc.flush()
+  if (failure) throw failure
   muxer.finalize()
   return { blob: new Blob([target.buffer], { type: 'video/mp4' }), filename: `${safeName(title)}.mp4` }
 }
