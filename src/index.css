@@ -173,3 +173,5 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
   background: rgba(14,17,22,0.88); border: 1px solid var(--border); font-size: 14px; font-weight: 600;
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
+
+.icon-btn.on { background: var(--surface2); color: var(--accent); }
