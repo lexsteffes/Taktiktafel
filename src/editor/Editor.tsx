@@ -7,7 +7,7 @@ import type { ViewId } from '../pitch/geometry'
 import { t, type Lang, type TextKey } from '../i18n'
 import { BoardItem, type HandleKind } from '../board/Objects'
 import { useHistory } from '../board/useHistory'
-import { addStep, applyEdit, deleteStep, frameAt, setStepDur, setVisibility, totalDuration, viewObjects, type VisMode } from '../anim/timeline'
+import { addStep, applyEdit, deleteStep, frameAt, resetToFirst, setStepDur, setVisibility, totalDuration, viewObjects, type VisMode } from '../anim/timeline'
 import { canExportVideo, canShareFile, downloadFile, exportGIF, exportPNG, exportVideo, shareFile, type ExportResult } from '../export/exporter'
 import {
   COLORS, DEFAULT_COLOR, centerOf, isRotatable, makeDrawing, makeObject, moveObj, newId,
@@ -355,6 +355,11 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     const d = deleteStep(latest.current, stepRef.current)
     commit(d); setStep(Math.max(0, Math.min(stepRef.current, (d.steps?.length ?? 1) - 1)))
   }
+  const removeAllSteps = () => {
+    if (!window.confirm(T('anim.confirmReset'))) return
+    setPlaying(false); setSelected([])
+    commit(resetToFirst(latest.current)); setStep(0)
+  }
   const runExport = async (kind: 'png' | 'mp4' | 'gif') => {
     setExportMenu(false); setPlaying(false)
     const label = kind === 'png' ? T('exp.png') : kind === 'mp4' ? T('exp.mp4') : T('exp.gif')
@@ -630,6 +635,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                   ))}
                 </div>
                 <label className="switch"><input type="checkbox" checked={doc.loop !== false} onChange={(e) => setDocField('loop', e.target.checked)} /><span>{T('anim.loop')}</span></label>
+                <button className="chip" onClick={removeAllSteps}>{T('anim.reset')}</button>
                 <button className="icon-btn" onClick={removeStep} aria-label={T('anim.deleteStep')} title={T('anim.deleteStep')}>
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.8 9.5h6.4L12 4" /></svg>
                 </button>

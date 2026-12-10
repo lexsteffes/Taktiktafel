@@ -162,6 +162,8 @@ const texts = {
   'vis.from': { de: 'Ab hier bis Ende', fr: 'D’ici à la fin', en: 'From here on' },
   'vis.until': { de: 'Von Anfang bis hier', fr: 'Du début à ici', en: 'From start to here' },
   'vis.all': { de: 'In allen Schritten', fr: 'Toutes les étapes', en: 'All steps' },
+  'anim.reset': { de: 'Alle Schritte löschen', fr: 'Supprimer toutes les étapes', en: 'Delete all steps' },
+  'anim.confirmReset': { de: 'Alle Schritte löschen und nur die Ausgangsgrafik (Schritt 1) behalten?', fr: 'Supprimer toutes les étapes et ne garder que le schéma de départ (étape 1) ?', en: 'Delete all steps and keep only the starting graphic (step 1)?' },
 } as const
 
 export type TextKey = keyof typeof texts

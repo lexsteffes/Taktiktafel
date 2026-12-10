@@ -208,3 +208,11 @@ export function setVisibility(doc: BoardDoc, ids: string[], k: number, mode: Vis
   })
   return { ...doc, steps }
 }
+
+// Alle Schritte löschen, nur die Ausgangsgrafik (Schritt 1) behalten.
+// Was in Schritt 1 ausgeblendet war (z. B. später gezeichnete Pfeile), fällt weg.
+export function resetToFirst(doc: BoardDoc): BoardDoc {
+  if (!doc.steps?.length) return doc
+  const objects = viewObjects(doc, 0).filter((o) => !o.hidden).map((o) => ({ ...o, hidden: undefined }))
+  return { ...doc, objects, steps: undefined }
+}
