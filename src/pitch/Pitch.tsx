@@ -7,22 +7,23 @@
 
 import { useId, type ReactNode, type Ref, type SVGProps } from 'react'
 import { viewDef, type PitchSize, type ViewId } from './geometry'
+import grassTexture from '../assets/grass.jpg' // Rasenbild, erzeugt mit tools/grass-generator.py
 
 export type Orientation = 'landscape' | 'portrait' // Bildformat: Quer oder Hoch
 export type Direction = 'right' | 'up' | 'left' | 'down' // wohin das Team angreift
 export type LookId = 'across' | 'along' | 'checks' | 'diagonal' | 'plain' | 'night' | 'white'
 
-interface LookDef { a: string; b: string; line: string; grain: number }
+interface LookDef { a: string; b: string; line: string; grain: number; texture?: boolean }
 
 // a/b = die zwei Rasentöne, line = Linienfarbe, grain = Stärke der Rasenstruktur
 export const LOOKS: Record<LookId, LookDef> = {
-  across: { a: '#4C8D33', b: '#3D7A28', line: 'rgba(255,255,255,0.9)', grain: 1 },
-  along: { a: '#4C8D33', b: '#3D7A28', line: 'rgba(255,255,255,0.9)', grain: 1 },
-  checks: { a: '#4C8D33', b: '#3D7A28', line: 'rgba(255,255,255,0.9)', grain: 1 },
-  diagonal: { a: '#4C8D33', b: '#3D7A28', line: 'rgba(255,255,255,0.9)', grain: 1 },
-  plain: { a: '#46852F', b: '#46852F', line: 'rgba(255,255,255,0.9)', grain: 1 },
+  across: { a: '#3A7226', b: '#3A7226', line: 'rgba(255,255,255,0.92)', grain: 0.55, texture: true },
+  along: { a: '#3A7226', b: '#3A7226', line: 'rgba(255,255,255,0.92)', grain: 0.55, texture: true },
+  checks: { a: '#3A7226', b: '#3A7226', line: 'rgba(255,255,255,0.92)', grain: 0.55, texture: true },
+  diagonal: { a: '#3A7226', b: '#3A7226', line: 'rgba(255,255,255,0.92)', grain: 0.55, texture: true },
+  plain: { a: '#3A7226', b: '#3A7226', line: 'rgba(255,255,255,0.92)', grain: 0.55, texture: true },
   night: { a: '#1C2A36', b: '#19252F', line: 'rgba(150,200,235,0.6)', grain: 0.4 },
-  white: { a: '#FFFFFF', b: '#FFFFFF', line: '#1A1A1A', grain: 0 },
+  white: { a: '#FFFFFF', b: '#FFFFFF', line: '#111111', grain: 0 },
 }
 
 export const FRAME_ASPECT: Record<Orientation, number> = { landscape: 3 / 2, portrait: 2 / 3 }
@@ -84,6 +85,7 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
   else { const nh = bw / A; by -= (nh - bh) / 2; bh = nh }
   const box = { x: bx, y: by, w: bw, h: bh }
   const radius = Math.min(bw, bh) * 0.022
+  const tile = box.w / 3.2 // Kachelgröße des Rasenbildes
 
   return (
     <svg
@@ -99,18 +101,14 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
           <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={radius} />
         </clipPath>
         <pattern id={`diag-${uid}`} width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <rect width="5" height="10" fill={colors.a} />
-          <rect x="5" width="5" height="10" fill={colors.b} />
+          <rect width="5" height="10" fill="rgba(255,255,255,0.07)" />
+          <rect x="5" width="5" height="10" fill="rgba(0,0,0,0.09)" />
         </pattern>
-        {/* Rasenstruktur: feine dunkle und helle Halme + große unregelmäßige Flecken */}
-        <filter id={`grainDark-${uid}`} x="0" y="0" width="1" height="1" primitiveUnits="userSpaceOnUse">
-          <feTurbulence type="fractalNoise" baseFrequency={(380 / box.w).toFixed(4)} numOctaves={3} seed={3} />
-          <feColorMatrix type="matrix" values="0 0 0 0 0.05  0 0 0 0 0.14  0 0 0 0 0.02  0 0 0 1.3 -0.58" />
-        </filter>
-        <filter id={`grainLight-${uid}`} x="0" y="0" width="1" height="1" primitiveUnits="userSpaceOnUse">
-          <feTurbulence type="fractalNoise" baseFrequency={(300 / box.w).toFixed(4)} numOctaves={2} seed={11} />
-          <feColorMatrix type="matrix" values="0 0 0 0 0.55  0 0 0 0 0.78  0 0 0 0 0.32  0 0 0 1.1 -0.56" />
-        </filter>
+        {/* Rasenbild als Kachel – Größe passt sich dem Zoom an, damit es immer gleich fein aussieht */}
+        <pattern id={`turf-${uid}`} patternUnits="userSpaceOnUse" x={box.x} y={box.y} width={tile} height={tile}>
+          <image href={grassTexture} width={tile} height={tile} preserveAspectRatio="none" />
+        </pattern>
+        {/* große, unregelmäßige Helligkeitsflecken */}
         <filter id={`patches-${uid}`} x="0" y="0" width="1" height="1" primitiveUnits="userSpaceOnUse">
           <feTurbulence type="fractalNoise" baseFrequency={(5 / box.w).toFixed(4)} numOctaves={3} seed={5} />
           <feColorMatrix type="matrix" values="0 0 0 0 0.75  0 0 0 0 0.9  0 0 0 0 0.5  0 0 0 0.7 -0.34" />
@@ -127,17 +125,12 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
       </defs>
 
       <g clipPath={`url(#clip-${uid})`}>
+        {colors.texture && <rect x={box.x} y={box.y} width={box.w} height={box.h} fill={`url(#turf-${uid})`} />}
         <g transform={`matrix(${m.join(',')})`} ref={groupRef}>
           <Grass look={look} L={L} W={W} uid={uid} />
         </g>
-
-        {/* Struktur liegt fest im Bild (nicht gedreht) */}
         {colors.grain > 0 && (
-          <g opacity={colors.grain} pointerEvents="none">
-            <rect x={box.x} y={box.y} width={box.w} height={box.h} filter={`url(#patches-${uid})`} />
-            <rect x={box.x} y={box.y} width={box.w} height={box.h} filter={`url(#grainDark-${uid})`} />
-            <rect x={box.x} y={box.y} width={box.w} height={box.h} filter={`url(#grainLight-${uid})`} />
-          </g>
+          <rect x={box.x} y={box.y} width={box.w} height={box.h} filter={`url(#patches-${uid})`} opacity={colors.grain} pointerEvents="none" />
         )}
 
         <g transform={`matrix(${m.join(',')})`}>
@@ -160,6 +153,22 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
 function Grass({ look, L, W, uid }: { look: LookId; L: number; W: number; uid: string }) {
   const c = LOOKS[look]
   const pad = 80
+  if (c.texture) {
+    // Mähstreifen als helle/dunkle Schleier über dem Rasenbild
+    const light = 'rgba(255,255,255,0.075)', dark = 'rgba(0,0,0,0.09)'
+    const bands = (alongField: boolean) => {
+      const n = alongField ? 10 : 12, s = alongField ? W / n : L / n
+      return Array.from({ length: n + 24 }, (_, i) => i - 12).map((i) =>
+        alongField
+          ? <rect key={`b${i}`} x={-pad} y={i * s} width={L + 2 * pad} height={s} fill={i % 2 ? dark : light} />
+          : <rect key={`a${i}`} x={i * s} y={-pad} width={s} height={W + 2 * pad} fill={i % 2 ? dark : light} />)
+    }
+    if (look === 'diagonal') return <rect x={-pad} y={-pad} width={L + 2 * pad} height={W + 2 * pad} fill={`url(#diag-${uid})`} />
+    if (look === 'across') return <>{bands(false)}</>
+    if (look === 'along') return <>{bands(true)}</>
+    if (look === 'checks') return <g opacity={0.8}>{bands(false)}{bands(true)}</g>
+    return null
+  }
   if (look === 'diagonal') {
     return <rect x={-pad} y={-pad} width={L + 2 * pad} height={W + 2 * pad} fill={`url(#diag-${uid})`} />
   }
