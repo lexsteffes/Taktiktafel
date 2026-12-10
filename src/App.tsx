@@ -1,751 +1,124 @@
-// Editor: links Werkzeuge, Mitte Spielfeld, rechts Einstellungen.
+// Die App als Ganzes: Anmeldung -> Bibliothek -> Editor.
+// Welche Seite offen ist, steht in der Adresse (#/g/<id>), damit "Zurück" funktioniert.
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
-import { Pitch, LOOKS, bestDirection, type Direction, type LookId, type Orientation } from './pitch/Pitch'
-import type { ViewId } from './pitch/geometry'
-import { t, type Lang, type TextKey } from './i18n'
-import { BoardItem, type HandleKind } from './board/Objects'
-import { useHistory } from './board/useHistory'
-import {
-  COLORS, DEFAULT_COLOR, EMPTY_DOC, centerOf, isRotatable, makeDrawing, makeObject, moveObj, newId,
-  type BoardDoc, type BoardObject, type DrawTool, type LineStyle, type ObjKind, type PlaceTool, type Pt, type Shape, type ZoneShape,
-} from './model'
+import { useCallback, useEffect, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import { supabase } from './lib/supabase'
+import { db, clearLocal, createBoard, updateBoard, type BoardRow } from './data/db'
+import { onSyncState, resetSyncMarks, scheduleSync, startAutoSync, syncNow, type SyncState } from './data/sync'
+import { t, type Lang } from './i18n'
+import { Login } from './auth/Login'
+import { Library } from './library/Library'
+import { Editor } from './editor/Editor'
+import { EMPTY_DOC, type BoardDoc } from './model'
 
-const VIEWS: ViewId[] = ['full', 'half', 'third', 'box', 'wing', 'free', 'small']
-const LOOK_IDS = Object.keys(LOOKS) as LookId[]
-const MATERIAL: ObjKind[] = ['cone', 'disc', 'pole', 'dummy', 'hurdle', 'ring', 'ladder', 'goal', 'minigoal']
-const LINE_STYLES: LineStyle[] = ['run', 'pass', 'dribble', 'shot', 'line']
-const ZONE_SHAPES: ZoneShape[] = ['rect', 'ellipse', 'free']
-const SHAPES: Shape[] = ['circle', 'triangle', 'shirt', 'photo', 'vision']
-const DIRECTIONS: [Direction, string][] = [['up', '↑'], ['right', '→'], ['down', '↓'], ['left', '←']]
-const STORE_KEY = 'taktiktafel.entwurf'
-const TOKEN_METERS = 1.0 // Grundgröße der Spielsteine in Metern (Radius ≈ 1,3 m)
+// Für "Als App installieren" am PC/Mac (Chrome, Edge)
+interface InstallEvent extends Event { prompt: () => Promise<void> }
 
-type Tool = 'select' | PlaceTool | DrawTool
-type Flyout = null | 'material' | 'lines' | 'zones'
-
-// Zwischenspeicher im Browser, bis die richtige Datenbank kommt (Etappe 3)
-function loadDoc(): BoardDoc {
-  try {
-    const raw = localStorage.getItem(STORE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      const d = { ...EMPTY_DOC, ...parsed } as BoardDoc
-      if (!parsed.direction) { d.orientation = 'landscape'; d.direction = bestDirection(d.view, 'landscape') }
-      return d
-    }
-  } catch { /* nichts gespeichert */ }
-  return EMPTY_DOC
-}
-
-// Foto verkleinern (damit es schnell speichert und synchronisiert)
-function shrinkImage(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => {
-      const s = 160, c = document.createElement('canvas')
-      c.width = s; c.height = s
-      const min = Math.min(img.width, img.height)
-      c.getContext('2d')!.drawImage(img, (img.width - min) / 2, (img.height - min) / 2, min, min, 0, 0, s, s)
-      resolve(c.toDataURL('image/jpeg', 0.82))
-    }
-    img.onerror = reject
-    img.src = URL.createObjectURL(file)
-  })
+function useHashRoute() {
+  const [hash, setHash] = useState(window.location.hash)
+  useEffect(() => {
+    const on = () => setHash(window.location.hash)
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  const m = hash.match(/^#\/g\/(.+)$/)
+  return m ? m[1] : null
 }
 
 export default function App() {
-  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('taktiktafel.lang') as Lang) || 'de')
-  const { doc, latest, commit, preview, undo, redo, canUndo, canRedo } = useHistory<BoardDoc>(loadDoc())
-  const [tool, setTool] = useState<Tool>('select')
-  const [selected, setSelected] = useState<string[]>([])
-  const [multi, setMulti] = useState(false)
-  const [tab, setTab] = useState<'selection' | 'field'>('selection')
-  // Seitenleiste rechts: klappt automatisch auf, sobald etwas ausgewählt wird
-  const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem('taktiktafel.panel') !== 'zu')
-  useEffect(() => { try { localStorage.setItem('taktiktafel.panel', panelOpen ? 'auf' : 'zu') } catch { /* egal */ } }, [panelOpen])
-  const [flyout, setFlyout] = useState<Flyout>(null)
-  const [marquee, setMarquee] = useState<null | { x0: number; y0: number; x1: number; y1: number }>(null)
-  // Zuletzt eingestellte Größe je Objektart – neue Objekte übernehmen sie
-  const [lastSize, setLastSize] = useState<Record<string, number>>(() => {
-    try { return JSON.parse(localStorage.getItem('taktiktafel.groessen') || '{}') } catch { return {} }
-  })
-  useEffect(() => { try { localStorage.setItem('taktiktafel.groessen', JSON.stringify(lastSize)) } catch { /* egal */ } }, [lastSize])
-  // Zuletzt gewählte Farbe je Werkzeug (Team A, Hütchen, Pfeil …)
-  const [lastColor, setLastColor] = useState<Record<string, string>>(() => {
-    try { return JSON.parse(localStorage.getItem('taktiktafel.farben') || '{}') } catch { return {} }
-  })
-  useEffect(() => { try { localStorage.setItem('taktiktafel.farben', JSON.stringify(lastColor)) } catch { /* egal */ } }, [lastColor])
-  const colorOf = (key: string) => lastColor[key] ?? DEFAULT_COLOR[key]
-  const setColor = (c: string, live = false) => {
-    const fn = (o: BoardObject) => ({ ...o, color: c })
-    if (live) slider.live(fn); else update(fn)
-    const next = { ...lastColor }
-    latest.current.objects.filter((o) => selected.includes(o.id)).forEach((o) => { next[o.src ?? o.kind] = c })
-    setLastColor(next)
-  }
-  // Zuletzt eingestellte Drehung je Werkzeug (z. B. Dummys stehen gleich wie der letzte)
-  const [lastRot, setLastRot] = useState<Record<string, number>>(() => {
-    try { return JSON.parse(localStorage.getItem('taktiktafel.drehung') || '{}') } catch { return {} }
-  })
-  useEffect(() => { try { localStorage.setItem('taktiktafel.drehung', JSON.stringify(lastRot)) } catch { /* egal */ } }, [lastRot])
-  const rememberRotation = (ids = selected) => {
-    const next = { ...lastRot }
-    latest.current.objects.filter((o) => ids.includes(o.id) && isRotatable(o)).forEach((o) => { next[o.src ?? o.kind] = o.rotation })
-    setLastRot(next)
-  }
-  const rememberSizes = () => {
-    const next = { ...lastSize }
-    latest.current.objects.filter((o) => selected.includes(o.id) && o.kind !== 'zone').forEach((o) => { next[o.kind] = o.size })
-    setLastSize(next)
-  }
+  const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem('taktiktafel.lang') as Lang) || 'de')
+  const setLang = (l: Lang) => { setLangState(l); try { localStorage.setItem('taktiktafel.lang', l) } catch { /* egal */ } }
+  const [session, setSession] = useState<Session | null | undefined>(undefined)
+  const [sync, setSync] = useState<SyncState>('idle')
+  const [install, setInstall] = useState<InstallEvent | null>(null)
+  const boardId = useHashRoute()
 
-  const groupRef = useRef<SVGGElement>(null)
-  const stageRef = useRef<HTMLElement>(null)
-  // Gradanzeige beim Zeichnen einer Linie
-  const [measure, setMeasure] = useState<null | { x: number; y: number; text: string }>(null)
-  const photoInput = useRef<HTMLInputElement>(null)
-  type Gesture =
-    | { type: 'move'; start: Pt; before: BoardDoc; ids: string[]; moved: boolean }
-    | { type: 'draw'; before: BoardDoc; id: string }
-    | { type: 'handle'; before: BoardDoc; id: string; handle: HandleKind; counter: number }
-  const gesture = useRef<Gesture | null>(null)
-  const sliderBefore = useRef<BoardDoc | null>(null)
-  const counterRef = useRef(0)
-
-  const T = (k: TextKey, v?: Record<string, string | number>) => t(k, lang, v)
-
-  useEffect(() => { try { localStorage.setItem(STORE_KEY, JSON.stringify(doc)) } catch { /* Speicher voll */ } }, [doc])
-  useEffect(() => { try { localStorage.setItem('taktiktafel.lang', lang) } catch { /* egal */ } }, [lang])
-
-  const sel = useMemo(() => doc.objects.filter((o) => selected.includes(o.id)), [doc, selected])
-  const selKey = selected.join(',')
   useEffect(() => {
-    if (selKey) { setPanelOpen(true); setTab('selection') }
-  }, [selKey])
+    supabase.auth.getSession().then(({ data }) => setSession(data.session))
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
+    return () => data.subscription.unsubscribe()
+  }, [])
 
-  // ---------- Hilfsfunktionen ----------
-  const replaceObjects = (objects: BoardObject[]) => ({ ...latest.current, objects })
-  const update = (fn: (o: BoardObject) => BoardObject, ids = selected) =>
-    commit(replaceObjects(latest.current.objects.map((o) => (ids.includes(o.id) ? fn(o) : o))))
-  const setDocField = <K extends keyof BoardDoc>(key: K, value: BoardDoc[K]) => commit({ ...latest.current, [key]: value })
-  const setFraming = (view: ViewId, orientation: Orientation) =>
-    commit({ ...latest.current, view, orientation, direction: bestDirection(view, orientation) })
+  useEffect(() => onSyncState(setSync), [])
 
-  const deleteSelected = () => {
-    if (!selected.length) return
-    commit(replaceObjects(latest.current.objects.filter((o) => !selected.includes(o.id))))
-    setSelected([])
-  }
-  const duplicateSelected = () => {
-    const copies = sel.map((o) => ({ ...moveObj(o, 3, 3), id: newId() }))
-    commit(replaceObjects([...latest.current.objects, ...copies]))
-    setSelected(copies.map((c) => c.id))
-  }
-  const chooseTool = (next: Tool) => { setTool(next); setFlyout(null) }
-
-  // Bildschirm-Punkt -> Meter auf dem Feld
-  const toPitch = (e: { clientX: number; clientY: number }): Pt => {
-    const m = groupRef.current?.getScreenCTM()
-    if (!m) return { x: 0, y: 0 }
-    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse())
-    return { x: p.x, y: p.y }
-  }
-  // Endpunkt einer Linie: Winkel (wie auf dem Bildschirm gesehen) und Länge berechnen,
-  // in der Nähe von 0°, 15°, 30°, 45° … rastet die Linie leicht ein
-  const snapEnd = (start: Pt, p: Pt, e: { clientX: number; clientY: number }): Pt => {
-    const M = groupRef.current?.getScreenCTM()
-    if (!M) return p
-    const dx = p.x - start.x, dy = p.y - start.y
-    const len = Math.hypot(dx, dy)
-    const vx = M.a * dx + M.c * dy, vy = M.b * dx + M.d * dy
-    let ang = ((Math.atan2(-vy, vx) * 180) / Math.PI + 360) % 360
-    let out = p
-    const near = Math.round(ang / 15) * 15
-    if (Math.abs(ang - near) < 2.5 && len > 0.5) {
-      ang = near % 360
-      const sx = Math.cos((ang * Math.PI) / 180), sy = -Math.sin((ang * Math.PI) / 180)
-      const det = M.a * M.d - M.b * M.c
-      let px = (M.d * sx - M.c * sy) / det, py = (-M.b * sx + M.a * sy) / det
-      const pl = Math.hypot(px, py) || 1
-      px /= pl; py /= pl
-      out = { x: start.x + px * len, y: start.y + py * len }
-    }
-    const r = stageRef.current?.getBoundingClientRect()
-    if (r) setMeasure({ x: e.clientX - r.left, y: e.clientY - r.top, text: `${Math.round(ang)}° · ${len.toFixed(1)} m` })
-    return out
-  }
-
-  const capture = (e: RPointerEvent) => {
-    const el = e.currentTarget as Element
-    const svg = el instanceof SVGSVGElement ? el : (el as SVGElement).ownerSVGElement
-    svg?.setPointerCapture(e.pointerId)
-  }
-
-  // ---------- Finger / Maus / Stift ----------
-  const onBackgroundDown = (e: RPointerEvent<SVGSVGElement>) => {
-    setFlyout(null)
-    const p = toPitch(e)
-    if (tool.includes(':')) {
-      const base = makeDrawing(tool as DrawTool, p)
-      const obj = { ...base, size: tool.startsWith('line:') ? lastSize.line ?? 1 : 1, color: colorOf(base.kind) }
-      gesture.current = { type: 'draw', before: latest.current, id: obj.id }
-      preview(replaceObjects([...latest.current.objects, obj]))
-      setSelected([obj.id])
-      capture(e)
-      return
-    }
-    if (tool !== 'select') {
-      const kind = tool === 'teamA' || tool === 'teamB' || tool === 'keeper' ? 'player' : tool
-      const obj = { ...makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1, colorOf(tool)), rotation: lastRot[tool] ?? 0 }
-      commit(replaceObjects([...latest.current.objects, obj]))
-      setSelected([obj.id])
-      return
-    }
-    if (!e.shiftKey && !multi) setSelected([])
-    capture(e)
-    setMarquee({ x0: p.x, y0: p.y, x1: p.x, y1: p.y })
-  }
-
-  const onObjectDown = (e: RPointerEvent, obj: BoardObject) => {
-    if (tool.includes(':')) return // beim Zeichnen darf man auch über Spielerinnen ziehen
-    e.stopPropagation()
-    setFlyout(null)
-    setPanelOpen(true); setTab('selection')
-    let ids = selected
-    if (multi || e.shiftKey) {
-      ids = selected.includes(obj.id) ? selected.filter((i) => i !== obj.id) : [...selected, obj.id]
-      setSelected(ids)
-      if (!ids.includes(obj.id)) return
-    } else if (!selected.includes(obj.id)) {
-      ids = [obj.id]
-      setSelected(ids)
-    }
-    capture(e)
-    gesture.current = { type: 'move', start: toPitch(e), before: latest.current, ids, moved: false }
-  }
-
-  const onHandleDown = (e: RPointerEvent, obj: BoardObject, handle: HandleKind) => {
-    e.stopPropagation()
-    capture(e)
-    gesture.current = { type: 'handle', before: latest.current, id: obj.id, handle, counter: counterRef.current }
-  }
-
-  const onMove = (e: RPointerEvent<SVGSVGElement>) => {
-    const g = gesture.current
-    const p = toPitch(e)
-    if (!g) {
-      if (marquee) setMarquee({ ...marquee, x1: p.x, y1: p.y })
-      return
-    }
-    if (g.type === 'move') {
-      const dx = p.x - g.start.x, dy = p.y - g.start.y
-      if (!g.moved && Math.hypot(dx, dy) < 0.3) return
-      g.moved = true
-      preview({ ...g.before, objects: g.before.objects.map((o) => (g.ids.includes(o.id) ? moveObj(o, dx, dy) : o)) })
-      return
-    }
-    const cur = latest.current.objects
-    if (g.type === 'draw') {
-      preview(replaceObjects(cur.map((o) => {
-        if (o.id !== g.id) return o
-        if (o.kind === 'zone' && o.zoneShape === 'free') {
-          const last = o.points![o.points!.length - 1]
-          return Math.hypot(p.x - last.x, p.y - last.y) > 0.8 ? { ...o, points: [...o.points!, p] } : o
-        }
-        if (o.kind === 'line') return { ...o, points: [o.points![0], snapEnd(o.points![0], p, e)] }
-        return { ...o, points: [o.points![0], p] }
-      })))
-      return
-    }
-    // Griff ziehen
-    preview(replaceObjects(cur.map((o) => {
-      if (o.id !== g.id) return o
-      if (g.handle === 'rotate') {
-        const real = ['goal', 'minigoal', 'ladder'].includes(o.kind)
-        const deg = (Math.atan2(p.y - o.y, p.x - o.x) * 180) / Math.PI + 90 - (real ? 0 : g.counter)
-        return { ...o, rotation: Math.round(deg / 5) * 5 }
-      }
-      const pts = [...o.points!]
-      if (g.handle === 'p0') pts[0] = o.kind === 'line' ? snapEnd(pts[1], p, e) : p
-      if (g.handle === 'p1') pts[1] = o.kind === 'line' ? snapEnd(pts[0], p, e) : p
-      if (g.handle === 'mid') {
-        // Der Griff sitzt in der Mitte der Kurve -> daraus den Biegepunkt berechnen
-        return { ...o, ctrl: { x: 2 * p.x - (pts[0].x + pts[1].x) / 2, y: 2 * p.y - (pts[0].y + pts[1].y) / 2 } }
-      }
-      return { ...o, points: pts }
-    })))
-  }
-
-  const onUp = () => {
-    setMeasure(null)
-    const g = gesture.current
-    gesture.current = null
-    if (g?.type === 'move' && g.moved) commit(latest.current, g.before)
-    if (g?.type === 'handle') { commit(latest.current, g.before); if (g.handle === 'rotate') rememberRotation([g.id]) }
-    if (g?.type === 'draw') {
-      const o = latest.current.objects.find((x) => x.id === g.id)
-      const pts = o?.points ?? []
-      const span = pts.length ? Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y) : 0
-      const tooSmall = o?.zoneShape === 'free' ? pts.length < 4 : span < 1
-      if (tooSmall) { preview(g.before); setSelected([]) }
-      else commit(latest.current, g.before)
-    }
-    if (marquee) {
-      const [xa, xb] = [Math.min(marquee.x0, marquee.x1), Math.max(marquee.x0, marquee.x1)]
-      const [ya, yb] = [Math.min(marquee.y0, marquee.y1), Math.max(marquee.y0, marquee.y1)]
-      if (xb - xa > 0.5 || yb - ya > 0.5) {
-        const inside = latest.current.objects
-          .filter((o) => { const c = centerOf(o); return c.x >= xa && c.x <= xb && c.y >= ya && c.y <= yb })
-          .map((o) => o.id)
-        setSelected((s) => [...new Set([...s, ...inside])])
-      }
-      setMarquee(null)
-    }
-  }
-
-  // Tastatur (am Computer)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement).tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return
-      if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected()
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo() }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setSelected(latest.current.objects.map((o) => o.id)) }
-      if (e.key === 'Escape') { setSelected([]); setTool('select') }
+    const on = (e: Event) => { e.preventDefault(); setInstall(e as InstallEvent) }
+    window.addEventListener('beforeinstallprompt', on)
+    return () => window.removeEventListener('beforeinstallprompt', on)
+  }, [])
+
+  // Angemeldet: alten Entwurf übernehmen und automatischen Abgleich starten
+  const userId = session?.user.id
+  useEffect(() => {
+    if (!userId) return
+    const old = localStorage.getItem('taktiktafel.entwurf')
+    if (old) {
+      try {
+        const d = JSON.parse(old) as BoardDoc
+        if (d.objects?.length) createBoard({ ...EMPTY_DOC, ...d }, 'Entwurf', null)
+      } catch { /* kaputt – ignorieren */ }
+      localStorage.removeItem('taktiktafel.entwurf')
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
+    return startAutoSync()
+  }, [userId])
 
-  // Schieberegler: während des Ziehens Vorschau, beim Loslassen ein Rückgängig-Schritt
-  const slider = {
-    start: () => { sliderBefore.current = latest.current },
-    end: () => { if (sliderBefore.current) commit(latest.current, sliderBefore.current); sliderBefore.current = null },
-    live: (fn: (o: BoardObject) => BoardObject) => {
-      if (!sliderBefore.current) sliderBefore.current = latest.current
-      preview(replaceObjects(latest.current.objects.map((o) => (selected.includes(o.id) ? fn(o) : o))))
-    },
-  }
-  const stepperEvents = { onStart: slider.start, onEnd: slider.end }
-
-  const onPhoto = async (file: File | undefined) => {
-    if (!file) return
-    const data = await shrinkImage(file)
-    update((o) => (o.kind === 'player' ? { ...o, shape: 'photo', photo: data } : o))
+  const logout = async () => {
+    await syncNow()
+    if (userId) resetSyncMarks(userId)
+    await clearLocal()
+    await supabase.auth.signOut()
+    window.location.hash = ''
   }
 
-  // Nummern ein/aus: beim Einschalten bekommen alle markierten ohne Nummer die nächste freie
-  const toggleNumbers = (on: boolean) => {
-    const objs = latest.current.objects
-    if (!on) return update((o) => (o.kind === 'player' ? { ...o, number: '' } : o))
-    let next = Math.max(0, ...objs.filter((o) => o.kind === 'player').map((o) => Number(o.number) || 0)) + 1
-    update((o) => (o.kind === 'player' && !o.number ? { ...o, number: String(next++) } : o))
+  const badge = <SyncBadge state={sync} lang={lang} />
+
+  if (session === undefined) return <div className="splash" />
+  if (!session) return <Login lang={lang} setLang={setLang} />
+
+  if (boardId) {
+    return <EditorPage key={boardId} id={boardId} lang={lang} setLang={setLang} badge={badge} />
   }
-
-  const players = sel.filter((o) => o.kind === 'player')
-  const lines = sel.filter((o) => o.kind === 'line')
-  const zones = sel.filter((o) => o.kind === 'zone')
-  const tokens = sel.filter((o) => o.kind !== 'line' && o.kind !== 'zone')
-  const single = sel.length === 1 ? sel[0] : null
-  const rotatables = sel.filter(isRotatable)
-  const isDraw = tool.includes(':')
-  const k = TOKEN_METERS * doc.globalSize
-
-  // Zeichenreihenfolge: Zonen unten, dann Linien, dann Spielsteine
-  const ordered = [...doc.objects].sort((a, b) => layer(a) - layer(b))
-
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">{T('app.title')}</div>
-        <div className="topbar-actions">
-          <button className="icon-btn" onClick={undo} disabled={!canUndo} aria-label={T('action.undo')} title={T('action.undo')}>
-            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M5 4L2 7l3 3" /><path d="M2 7h8a4 4 0 0 1 0 8H7" /></svg>
-          </button>
-          <button className="icon-btn" onClick={redo} disabled={!canRedo} aria-label={T('action.redo')} title={T('action.redo')}>
-            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M11 4l3 3-3 3" /><path d="M14 7H6a4 4 0 0 0 0 8h3" /></svg>
-          </button>
-          <button className={'icon-btn' + (panelOpen ? ' on' : '')} onClick={() => setPanelOpen((v) => !v)} aria-label="Seitenleiste" title="Seitenleiste">
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="2" y="3" width="14" height="12" rx="2" /><line x1="11" y1="3" x2="11" y2="15" /></svg>
-          </button>
-          <div className="lang">
-            {(['de', 'fr', 'en'] as Lang[]).map((l) => (
-              <button key={l} className={'chip small' + (lang === l ? ' on' : '')} onClick={() => setLang(l)}>{l.toUpperCase()}</button>
-            ))}
-          </div>
-        </div>
-      </header>
+    <Library
+      lang={lang} setLang={setLang} email={session.user.email ?? ''} syncBadge={badge}
+      onOpen={(id) => { window.location.hash = `#/g/${id}` }}
+      onLogout={logout}
+      installPrompt={install ? () => { install.prompt(); setInstall(null) } : null}
+    />
+  )
+}
 
-      <div className="body">
-        {/* ---------- Werkzeuge ---------- */}
-        <nav className="rail">
-          <RailBtn on={tool === 'select'} label={T('tool.select')} onClick={() => chooseTool('select')}>
-            <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M4 3l11 6-5 1.5L8 16z" strokeLinejoin="round" /></svg>
-          </RailBtn>
-          {(['teamA', 'teamB', 'keeper'] as const).map((key) => (
-            <RailBtn key={key} on={tool === key} label={T(`tool.${key}`)} onClick={() => chooseTool(key)}>
-              <span className="dot" style={{ background: colorOf(key) }} />
-            </RailBtn>
-          ))}
-          <RailBtn on={tool === 'ball'} label={T('tool.ball')} onClick={() => chooseTool('ball')}><Preview kind="ball" /></RailBtn>
+// Lädt eine Grafik aus der lokalen Datenbank und öffnet den Editor
+function EditorPage({ id, lang, setLang, badge }: { id: string; lang: Lang; setLang: (l: Lang) => void; badge: React.ReactNode }) {
+  const [row, setRow] = useState<BoardRow | null | undefined>(undefined)
+  useEffect(() => { db.boards.get(id).then((r) => setRow(r ?? null)) }, [id])
+  const onSave = useCallback((data: BoardDoc) => { updateBoard(id, { data }).then(() => scheduleSync()) }, [id])
+  const onRename = useCallback((title: string) => { updateBoard(id, { title }).then(() => scheduleSync()) }, [id])
+  const back = () => { window.location.hash = '' }
 
-          <div className="rail-group">
-            <RailBtn on={MATERIAL.includes(tool as ObjKind)} label={T('tool.material')} onClick={() => setFlyout(flyout === 'material' ? null : 'material')}>
-              <Preview kind="cone" />
-            </RailBtn>
-            {flyout === 'material' && (
-              <div className="flyout">
-                {MATERIAL.map((m) => (
-                  <button key={m} className={'flyout-item' + (tool === m ? ' on' : '')} onClick={() => chooseTool(m as PlaceTool)}>
-                    <Preview kind={m} color={colorOf(m)} /><span>{T(`mat.${m}` as TextKey)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="rail-group">
-            <RailBtn on={tool.startsWith('line:')} label={T('tool.lines')} onClick={() => setFlyout(flyout === 'lines' ? null : 'lines')}>
-              <LineIcon style={tool.startsWith('line:') ? (tool.split(':')[1] as LineStyle) : 'pass'} />
-            </RailBtn>
-            {flyout === 'lines' && (
-              <div className="flyout">
-                {LINE_STYLES.map((s) => (
-                  <button key={s} className={'flyout-item' + (tool === `line:${s}` ? ' on' : '')} onClick={() => chooseTool(`line:${s}`)}>
-                    <LineIcon style={s} /><span>{T(`line.${s}`)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="rail-group">
-            <RailBtn on={tool.startsWith('zone:')} label={T('tool.zones')} onClick={() => setFlyout(flyout === 'zones' ? null : 'zones')}>
-              <ZoneIcon shape={tool.startsWith('zone:') ? (tool.split(':')[1] as ZoneShape) : 'rect'} />
-            </RailBtn>
-            {flyout === 'zones' && (
-              <div className="flyout">
-                {ZONE_SHAPES.map((s) => (
-                  <button key={s} className={'flyout-item' + (tool === `zone:${s}` ? ' on' : '')} onClick={() => chooseTool(`zone:${s}`)}>
-                    <ZoneIcon shape={s} /><span>{T(`zone.${s}`)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </nav>
-
-        {/* ---------- Spielfeld ---------- */}
-        <main className="stage" ref={stageRef}>
-          {measure && <div className="measure" style={{ left: measure.x + 18, top: measure.y - 44 }}>{measure.text}</div>}
-          {tool !== 'select' && <div className="toast">{isDraw ? T('hint.draw') : T('hint.place')}</div>}
-          {tool === 'select' && multi && <div className="toast">{T('hint.multi')}</div>}
-          <div className="pitch-frame">
-            <Pitch
-              view={doc.view} orientation={doc.orientation} direction={doc.direction} look={doc.look}
-              groupRef={groupRef}
-              svgProps={{ onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }}
-            >
-              {({ u, counter }) => {
-                counterRef.current = counter
-                return (
-                  <>
-                    {ordered.map((o) => (
-                      <BoardItem key={o.id} obj={o} k={k} hu={u} counter={counter}
-                        selected={selected.includes(o.id)} showHandles={selected.length === 1 && !isDraw}
-                        onPointerDown={onObjectDown} onHandleDown={onHandleDown} />
-                    ))}
-                    {marquee && (
-                      <rect
-                        x={Math.min(marquee.x0, marquee.x1)} y={Math.min(marquee.y0, marquee.y1)}
-                        width={Math.abs(marquee.x1 - marquee.x0)} height={Math.abs(marquee.y1 - marquee.y0)}
-                        fill="rgba(255,176,32,0.12)" stroke="#FFB020" strokeWidth={1.5} strokeDasharray="5 4"
-                        className="pitch-lines" pointerEvents="none"
-                      />
-                    )}
-                  </>
-                )
-              }}
-            </Pitch>
-          </div>
-        </main>
-
-        {/* ---------- Einstellungen ---------- */}
-        {panelOpen && <aside className="panel">
-          <div className="tabs">
-            <button className={tab === 'selection' ? 'on' : ''} onClick={() => setTab('selection')}>{T('tab.selection')}</button>
-            <button className={tab === 'field' ? 'on' : ''} onClick={() => setTab('field')}>{T('tab.field')}</button>
-          </div>
-
-          {tab === 'selection' && (
-            <div className="stack">
-              <div className="row between">
-                <label className="switch">
-                  <input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} />
-                  <span>{T('label.multi')}</span>
-                </label>
-                <button className="link" onClick={() => setSelected(doc.objects.map((o) => o.id))}>{T('action.selectAll')}</button>
-              </div>
-
-              {sel.length === 0 ? (
-                <>
-                  <p className="hint">{T('hint.nothing')}</p>
-                  <p className="hint small-top">{T('hint.handles')}</p>
-                </>
-              ) : (
-                <>
-                  <div className="row between">
-                    <div className="section-title">{T('hint.count', { n: sel.length })}</div>
-                    {single && <button className="link" onClick={() => setSelected(doc.objects.filter((o) => o.kind === single.kind && o.color === single.color).map((o) => o.id))}>{T('action.selectSame')}</button>}
-                  </div>
-
-                  <Field label={T('label.color')}>
-                    <div className="swatches">
-                      {COLORS.map((c) => (
-                        <button key={c} className={'color' + (sel.every((o) => o.color === c) ? ' on' : '')} style={{ background: c }} aria-label={c} onClick={() => setColor(c)} />
-                      ))}
-                    </div>
-                    <label className="custom-color">
-                      <input type="color" value={sel[0].color.startsWith('#') ? sel[0].color : '#ffffff'} onChange={(e) => setColor(e.target.value, true)} onBlur={slider.end} />
-                      <span>{T('label.customColor')}</span>
-                    </label>
-                  </Field>
-
-                  {players.length > 0 && (
-                    <>
-                      <Field label={T('label.shape')}>
-                        <div className="segmented five">
-                          {SHAPES.map((s) => (
-                            <button key={s} className={players.every((p) => (p.shape ?? 'circle') === s) ? 'on' : ''}
-                              onClick={() => (s === 'photo' && !players.every((p) => p.photo) ? photoInput.current?.click() : update((o) => (o.kind === 'player' ? { ...o, shape: s } : o)))}>
-                              <ShapeIcon shape={s} />
-                              <span>{T(`shape.${s}`)}</span>
-                            </button>
-                          ))}
-                        </div>
-                        <input ref={photoInput} type="file" accept="image/*" hidden onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = '' }} />
-                        {players.some((p) => p.shape === 'photo') && (
-                          <button className="chip full" onClick={() => photoInput.current?.click()}>{T('action.uploadPhoto')}</button>
-                        )}
-                      </Field>
-
-                      <label className="switch">
-                        <input type="checkbox" checked={players.every((p) => !!p.number)} onChange={(e) => toggleNumbers(e.target.checked)} />
-                        <span>{T('label.showNumber')}</span>
-                      </label>
-
-                      {single?.kind === 'player' && (
-                        <div className="row">
-                          {single.number ? (
-                            <label className="field narrow">{T('label.number')}
-                              <input value={single.number} maxLength={3} onChange={(e) => update((o) => ({ ...o, number: e.target.value }))} />
-                            </label>
-                          ) : null}
-                          <label className="field grow">{T('label.name')}
-                            <input value={single.name ?? ''} maxLength={16} onChange={(e) => update((o) => ({ ...o, name: e.target.value }))} />
-                          </label>
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  {lines.length > 0 && (
-                    <>
-                      <Field label={T('label.lineType')}>
-                        <div className="segmented five">
-                          {LINE_STYLES.map((s) => (
-                            <button key={s} className={lines.every((l) => l.lineStyle === s) ? 'on' : ''} onClick={() => update((o) => (o.kind === 'line' ? { ...o, lineStyle: s } : o))}>
-                              <LineIcon style={s} /><span>{T(`line.${s}`)}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </Field>
-                      {lines.some((l) => l.ctrl) && (
-                        <button className="chip full" onClick={() => update((o) => (o.kind === 'line' ? { ...o, ctrl: null } : o))}>{T('action.straighten')}</button>
-                      )}
-                    </>
-                  )}
-
-                  {zones.length > 0 && (
-                    <>
-                      <Field label={T('label.opacity')}>
-                        <Stepper value={zones[0].opacity ?? 0.25} min={0} max={0.8} step={0.05} factor={100} unit="%" {...stepperEvents}
-                          onLive={(v) => slider.live((o) => (o.kind === 'zone' ? { ...o, opacity: v } : o))} />
-                      </Field>
-                      <Field label={T('label.border')}>
-                        <div className="segmented three">
-                          {(['solid', 'dashed', 'none'] as const).map((b) => (
-                            <button key={b} className={zones.every((z) => (z.border ?? 'dashed') === b) ? 'on' : ''} onClick={() => update((o) => (o.kind === 'zone' ? { ...o, border: b } : o))}>{T(`border.${b}`)}</button>
-                          ))}
-                        </div>
-                      </Field>
-                    </>
-                  )}
-
-                  {(tokens.length > 0 || lines.length > 0) && (
-                    <Field label={lines.length && !tokens.length ? T('label.thickness') : T('size.selection')}>
-                      <Stepper value={sel.find((o) => o.kind !== 'zone')?.size ?? 1} min={0.3} max={3} step={0.05} factor={100} unit="%"
-                        onStart={slider.start} onEnd={() => { slider.end(); rememberSizes() }}
-                        onLive={(v) => slider.live((o) => (o.kind === 'zone' ? o : { ...o, size: v }))} />
-                    </Field>
-                  )}
-
-                  {rotatables.length > 0 && (
-                    <Field label={T('label.rotation')}>
-                      <Stepper value={((rotatables[0].rotation % 360) + 360) % 360} min={0} max={359} step={5} factor={1} unit="°"
-                        onStart={slider.start} onEnd={() => { slider.end(); rememberRotation() }}
-                        onLive={(v) => slider.live((o) => (isRotatable(o) ? { ...o, rotation: v } : o))} />
-                    </Field>
-                  )}
-
-                  <div className="segmented two">
-                    <button onClick={duplicateSelected}>{T('action.duplicate')}</button>
-                    <button className="danger" onClick={deleteSelected}>{T('action.delete')}</button>
-                  </div>
-                </>
-              )}
-
-              <hr />
-              <Field label={T('size.all')}>
-                <Stepper value={doc.globalSize} min={0.3} max={3} step={0.05} factor={100} unit="%" {...stepperEvents}
-                  onLive={(v) => { if (!sliderBefore.current) sliderBefore.current = latest.current; preview({ ...latest.current, globalSize: v }) }} />
-              </Field>
-              <p className="hint small">{T('hint.allSize')}</p>
-            </div>
-          )}
-
-          {tab === 'field' && (
-            <div className="stack">
-              <Field label={T('label.view')}>
-                <div className="grid3">
-                  {VIEWS.map((v) => (
-                    <button key={v} className={'chip' + (doc.view === v ? ' on' : '')} onClick={() => setFraming(v, doc.orientation)}>{T(`view.${v}` as TextKey)}</button>
-                  ))}
-                </div>
-              </Field>
-              <Field label={T('label.format')}>
-                <div className="segmented two">
-                  {(['landscape', 'portrait'] as Orientation[]).map((o) => (
-                    <button key={o} className={doc.orientation === o ? 'on' : ''} onClick={() => setFraming(doc.view, o)}>{T(`orient.${o}` as TextKey)}</button>
-                  ))}
-                </div>
-              </Field>
-              <Field label={T('label.direction')}>
-                <div className="segmented four">
-                  {DIRECTIONS.map(([d, arrow]) => (
-                    <button key={d} className={doc.direction === d ? 'on' : ''} onClick={() => setDocField('direction', d)} aria-label={d}>{arrow}</button>
-                  ))}
-                </div>
-              </Field>
-              <Field label={T('label.look')}>
-                <div className="grid2">
-                  {LOOK_IDS.map((l) => (
-                    <button key={l} className={'swatch' + (doc.look === l ? ' on' : '')} onClick={() => setDocField('look', l)}>
-                      <span className={`swatch-color look-${l}`} />
-                      {T(`look.${l}` as TextKey)}
-                    </button>
-                  ))}
-                </div>
-              </Field>
-              <button className="chip" onClick={() => { commit(replaceObjects([])); setSelected([]) }}>{T('action.clear')}</button>
-            </div>
-          )}
-        </aside>}
+  if (row === undefined) return <div className="splash" />
+  if (row === null) {
+    return (
+      <div className="splash">
+        <p>{t('lib.empty', lang)}</p>
+        <button className="primary" onClick={back}>{t('nav.library', lang)}</button>
       </div>
-    </div>
+    )
+  }
+  return (
+    <Editor
+      initial={{ ...EMPTY_DOC, ...row.data }} title={row.title} lang={lang} setLang={setLang}
+      onBack={back} onSave={onSave} onRename={onRename} syncBadge={badge}
+    />
   )
 }
 
-// Regler mit −/+ Knöpfen und Zahlenfeld (für genaue Werte)
-function Stepper({ value, min, max, step, factor, unit, onStart, onLive, onEnd }: {
-  value: number; min: number; max: number; step: number; factor: number; unit: string
-  onStart: () => void; onLive: (v: number) => void; onEnd: () => void
-}) {
-  const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step))
-  const setOnce = (v: number) => { onStart(); onLive(clamp(v)); onEnd() }
-  const shown = Math.round(value * factor)
+function SyncBadge({ state, lang }: { state: SyncState; lang: Lang }) {
   return (
-    <div className="stepper">
-      <button aria-label="−" onClick={() => setOnce(value - step)}>−</button>
-      <input type="range" min={min} max={max} step={step} value={value}
-        onPointerDown={onStart} onPointerUp={onEnd} onKeyUp={onEnd} onTouchEnd={onEnd}
-        onChange={(e) => onLive(Number(e.target.value))} />
-      <button aria-label="+" onClick={() => setOnce(value + step)}>+</button>
-      <label className="num">
-        <input key={shown} type="number" inputMode="numeric" defaultValue={shown}
-          onBlur={(e) => { const n = Number(e.target.value); if (!Number.isNaN(n) && n !== shown) { onStart(); onLive(Math.min(max, Math.max(min, n / factor))); onEnd() } }}
-          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
-        <span>{unit}</span>
-      </label>
-    </div>
-  )
-}
-
-function layer(o: BoardObject) {
-  if (o.kind === 'zone') return 0
-  if (o.kind === 'line') return 1
-  if (o.kind === 'goal' || o.kind === 'minigoal' || o.kind === 'ladder') return 2
-  if (o.kind === 'ball') return 4
-  return 3
-}
-
-function RailBtn({ on, label, onClick, children }: { on: boolean; label: string; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button className={'rail-btn' + (on ? ' on' : '')} onClick={onClick} title={label}>
-      <span className="rail-icon">{children}</span>
-      <span className="rail-label">{label}</span>
-    </button>
-  )
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="field-block">
-      <div className="field-label">{label}</div>
-      {children}
-    </div>
-  )
-}
-
-// Kleine Vorschau eines Objekts für Menüs
-function Preview({ kind, color }: { kind: ObjKind; color?: string }) {
-  const obj: BoardObject = { id: 'p-' + kind, kind, x: 0, y: 0, size: 1, rotation: 0, color: color ?? DEFAULT_COLOR[kind] ?? '#fff' }
-  const box = kind === 'goal' ? '-1 -4.5 4.5 9' : kind === 'minigoal' ? '-0.8 -1.6 2.6 3.2' : kind === 'ladder' ? '-2.4 -2.4 4.8 4.8'
-    : kind === 'dummy' || kind === 'hurdle' ? '-1.6 -1.6 3.2 3.2' : '-1 -1 2 2'
-  const dark = kind === 'goal' || kind === 'minigoal' || kind === 'ring' || kind === 'disc'
-  return (
-    <svg viewBox={box} width="26" height="26" style={{ background: dark ? '#3D7A28' : 'transparent', borderRadius: 4 }}>
-      <BoardItem obj={obj} k={1} hu={1} counter={0} selected={false} showHandles={false} onPointerDown={() => {}} />
-    </svg>
-  )
-}
-
-function LineIcon({ style }: { style: LineStyle }) {
-  const d = style === 'dribble' ? 'M2 12 q2.5 -4 5 0 t5 0 t5 0 h3' : 'M2 12 h18'
-  return (
-    <svg width="30" height="24" viewBox="0 0 30 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      {style === 'shot' ? <><path d="M2 10 h18" /><path d="M2 14 h18" /></> : <path d={d} strokeDasharray={style === 'run' ? '3 3' : undefined} />}
-      {style !== 'line' && <path d="M20 7 l7 5 -7 5z" fill="currentColor" stroke="none" />}
-    </svg>
-  )
-}
-
-function ZoneIcon({ shape }: { shape: ZoneShape }) {
-  return (
-    <svg width="26" height="24" viewBox="0 0 26 24" fill="rgba(255,176,32,0.35)" stroke="currentColor" strokeWidth="1.8" strokeDasharray="3 2">
-      {shape === 'rect' && <rect x="3" y="4" width="20" height="16" rx="2" />}
-      {shape === 'ellipse' && <ellipse cx="13" cy="12" rx="10" ry="8" />}
-      {shape === 'free' && <path d="M4 14 Q3 5 11 5 Q17 3 21 8 Q25 15 17 19 Q8 22 4 14Z" />}
-    </svg>
-  )
-}
-
-function ShapeIcon({ shape }: { shape: Shape }) {
-  return (
-    <svg width="22" height="22" viewBox="-2 -2.4 4 4.4">
-      <BoardItem obj={{ id: 'ic-' + shape, kind: 'player', x: 0, y: 0, size: 0.85, rotation: 0, color: '#D93A40', shape, number: '' }} k={1} hu={1} counter={0} selected={false} showHandles={false} onPointerDown={() => {}} />
-    </svg>
+    <span className={'sync sync-' + state} title={t(`sync.${state}`, lang)}>
+      <span className="sync-dot" />
+      <span className="sync-text">{t(`sync.${state}`, lang)}</span>
+    </span>
   )
 }
