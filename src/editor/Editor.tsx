@@ -66,7 +66,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const [multi, setMulti] = useState(false)
   const [tab, setTab] = useState<'selection' | 'field'>('selection')
   // Seitenleiste rechts: klappt automatisch auf, sobald etwas ausgewählt wird
-  const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem('taktiktafel.panel') !== 'zu')
+  const [panelOpen, setPanelOpen] = useState(() => !window.matchMedia('(max-width: 1400px)').matches && localStorage.getItem('taktiktafel.panel') !== 'zu')
   useEffect(() => { try { localStorage.setItem('taktiktafel.panel', panelOpen ? 'auf' : 'zu') } catch { /* egal */ } }, [panelOpen])
   const [flyout, setFlyout] = useState<Flyout>(null)
   // Animation: welcher Schritt gerade bearbeitet wird, und ob gerade abgespielt wird
@@ -158,8 +158,27 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const viewObjs = useMemo(() => viewObjects(doc, step), [doc, step])
   const sel = useMemo(() => viewObjs.filter((o) => selected.includes(o.id)), [viewObjs, selected])
   const selKey = selected.join(',')
+  // Auf dem iPad (schmaler als 1400 px) schwebt die Seitenleiste über dem Feld:
+  // sie öffnet sich beim Antippen eines Objekts und schließt sich wieder, wenn nichts mehr ausgewählt ist.
+  const autoOpened = useRef(false)
+  // iPad hochkant: Feld oben ausrichten, damit die Einstellungen unten nichts verdecken
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 900px)').matches)
   useEffect(() => {
-    if (selKey) { setPanelOpen(true); setTab('selection') }
+    const mq = window.matchMedia('(max-width: 900px)')
+    const on = () => setNarrow(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  const floating = () => window.matchMedia('(max-width: 1400px)').matches
+  useEffect(() => {
+    if (selKey && tool === 'select') {
+      if (!panelOpen) autoOpened.current = true
+      setPanelOpen(true); setTab('selection')
+    } else if (!selKey && autoOpened.current && floating()) {
+      autoOpened.current = false
+      setPanelOpen(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selKey])
 
   // ---------- Hilfsfunktionen ----------
@@ -251,6 +270,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     if (tool.includes(':')) return // beim Zeichnen darf man auch über Spielerinnen ziehen
     e.stopPropagation()
     setFlyout(null)
+    if (!panelOpen) autoOpened.current = true
     setPanelOpen(true); setTab('selection')
     let ids = selected
     if (multi || e.shiftKey) {
@@ -541,7 +561,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
           <button className="icon-btn" onClick={redo} disabled={!canRedo} aria-label={T('action.redo')} title={T('action.redo')}>
             <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M11 4l3 3-3 3" /><path d="M14 7H6a4 4 0 0 0 0 8h3" /></svg>
           </button>
-          <button className={'icon-btn' + (panelOpen ? ' on' : '')} onClick={() => setPanelOpen((v) => !v)} aria-label="Seitenleiste" title="Seitenleiste">
+          <button className={'icon-btn' + (panelOpen ? ' on' : '')} onClick={() => { autoOpened.current = false; setPanelOpen((v) => !v) }} aria-label="Seitenleiste" title="Seitenleiste">
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="2" y="3" width="14" height="12" rx="2" /><line x1="11" y1="3" x2="11" y2="15" /></svg>
           </button>
           <div className="lang">
@@ -659,7 +679,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
             <Pitch
               view={doc.view} orientation={doc.orientation} direction={doc.direction} look={doc.look}
               groupRef={groupRef}
-              svgProps={playing ? { onPointerDown: () => setPlaying(false) } : { onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }}
+              svgProps={{ preserveAspectRatio: narrow ? 'xMidYMin meet' : 'xMidYMid meet', ...(playing ? { onPointerDown: () => setPlaying(false) } : { onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }) }}
             >
               {({ u, counter }) => {
                 counterRef.current = counter
@@ -721,13 +741,16 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                 </button>
               </div>
             ) : (
-              <span className="hint small-top">{T('anim.hint')}</span>
+              <span className="hint small-top timeline-hint">{T('anim.hint')}</span>
             )}
           </div>
         </main>
 
         {/* ---------- Einstellungen ---------- */}
         {panelOpen && <aside className="panel">
+          <button className="panel-close" aria-label="Schließen" onClick={() => { autoOpened.current = false; setPanelOpen(false) }}>
+            <svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 3l8 8M11 3l-8 8" /></svg>
+          </button>
           <div className="tabs">
             <button className={tab === 'selection' ? 'on' : ''} onClick={() => setTab('selection')}>{T('tab.selection')}</button>
             <button className={tab === 'field' ? 'on' : ''} onClick={() => setTab('field')}>{T('tab.field')}</button>
