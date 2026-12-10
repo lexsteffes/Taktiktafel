@@ -8,7 +8,7 @@ import { textOn, type BoardObject } from '../model'
 interface Props {
   obj: BoardObject
   u: number               // Grundgröße in Metern
-  portrait: boolean       // Feld gedreht? Dann Schrift zurückdrehen
+  counter: number         // Gegendrehung, damit Schrift aufrecht bleibt
   selected: boolean
   onPointerDown: (e: PointerEvent, obj: BoardObject) => void
 }
@@ -16,9 +16,9 @@ interface Props {
 // Objekte in echter Größe (Meter), die sich mit dem Feld mitdrehen
 const REAL_SIZE = new Set(['goal', 'minigoal', 'ladder'])
 
-export function BoardItem({ obj, u, portrait, selected, onPointerDown }: Props) {
+export function BoardItem({ obj, u, counter, selected, onPointerDown }: Props) {
   const real = REAL_SIZE.has(obj.kind)
-  const turn = (real ? 0 : portrait ? 90 : 0) + obj.rotation
+  const turn = (real ? 0 : counter) + obj.rotation
   const k = real ? obj.size : u * obj.size // Maßstab: echte Meter oder Token-Größe
 
   return (

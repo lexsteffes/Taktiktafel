@@ -7,6 +7,8 @@ export type Lang = 'de' | 'fr' | 'en'
 const texts = {
   'app.title': { de: 'Taktiktafel', fr: 'Tableau tactique', en: 'Tactics Board' },
   'label.view': { de: 'Ansicht', fr: 'Vue', en: 'View' },
+  'label.format': { de: 'Bildformat', fr: 'Format', en: 'Format' },
+  'label.direction': { de: 'Spielrichtung', fr: 'Sens du jeu', en: 'Direction of play' },
   'label.orientation': { de: 'Ausrichtung', fr: 'Orientation', en: 'Orientation' },
   'label.look': { de: 'Darstellung', fr: 'Apparence', en: 'Style' },
   'label.language': { de: 'Sprache', fr: 'Langue', en: 'Language' },

@@ -96,6 +96,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 2px 0; width: 100%;
 .segmented { display: grid; gap: 3px; padding: 3px; background: var(--bg); border-radius: 10px; }
 .segmented.two { grid-template-columns: 1fr 1fr; }
 .segmented.three { grid-template-columns: 1fr 1fr 1fr; }
+.segmented.four { grid-template-columns: repeat(4, 1fr); }
+.segmented.four button { font-size: 18px; }
 .segmented button { min-height: 38px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; }
 .segmented button.on { background: var(--surface2); color: var(--text); }
 .segmented button.danger { color: var(--danger); }
@@ -125,11 +127,11 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 }
 .swatch.on { border-color: var(--accent); }
 .swatch-color { display: block; height: 26px; border-radius: 6px; border: 1px solid var(--border); }
-.look-across { background: repeating-linear-gradient(90deg, #2F8A3B 0 8px, #297F35 8px 16px); }
-.look-along { background: repeating-linear-gradient(0deg, #2F8A3B 0 7px, #297F35 7px 14px); }
-.look-checks { background: repeating-linear-gradient(0deg, rgba(255,255,255,.07) 0 7px, transparent 7px 14px), repeating-linear-gradient(90deg, #2F8A3B 0 8px, #297F35 8px 16px); }
-.look-diagonal { background: repeating-linear-gradient(45deg, #2F8A3B 0 7px, #297F35 7px 14px); }
-.look-plain { background: #2E8538; }
+.look-across { background: repeating-linear-gradient(90deg, #4C8D33 0 8px, #3D7A28 8px 16px); }
+.look-along { background: repeating-linear-gradient(0deg, #4C8D33 0 7px, #3D7A28 7px 14px); }
+.look-checks { background: repeating-linear-gradient(0deg, rgba(255,255,255,.07) 0 7px, transparent 7px 14px), repeating-linear-gradient(90deg, #4C8D33 0 8px, #3D7A28 8px 16px); }
+.look-diagonal { background: repeating-linear-gradient(45deg, #4C8D33 0 7px, #3D7A28 7px 14px); }
+.look-plain { background: #46852F; }
 .look-night { background: repeating-linear-gradient(90deg, #1C2A36 0 8px, #19252F 8px 16px); }
 .look-white { background: #fff; }
 

@@ -2,7 +2,7 @@
 // Aufbau: links Werkzeuge, Mitte Spielfeld, rechts Einstellungen.
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
-import { Pitch, LOOKS, type LookId, type Orientation } from './pitch/Pitch'
+import { Pitch, LOOKS, bestDirection, type Direction, type LookId, type Orientation } from './pitch/Pitch'
 import type { ViewId } from './pitch/geometry'
 import { t, type Lang, type TextKey } from './i18n'
 import { BoardItem } from './board/Objects'
@@ -16,6 +16,7 @@ const VIEWS: ViewId[] = ['full', 'half', 'third', 'box', 'wing', 'free', 'small'
 const LOOK_IDS = Object.keys(LOOKS) as LookId[]
 const MATERIAL: ObjKind[] = ['cone', 'disc', 'pole', 'dummy', 'ring', 'ladder', 'goal', 'minigoal']
 const STORE_KEY = 'taktiktafel.entwurf'
+const DIRECTIONS: [Direction, string][] = [['up', '↑'], ['right', '→'], ['down', '↓'], ['left', '←']]
 
 type Tool = 'select' | PlaceTool
 
@@ -23,7 +24,11 @@ type Tool = 'select' | PlaceTool
 function loadDoc(): BoardDoc {
   try {
     const raw = localStorage.getItem(STORE_KEY)
-    if (raw) return { ...EMPTY_DOC, ...JSON.parse(raw) }
+    if (raw) {
+      const d = { ...EMPTY_DOC, ...JSON.parse(raw) } as BoardDoc
+      if (!JSON.parse(raw).direction) { d.orientation = 'landscape'; d.direction = bestDirection(d.view, 'landscape') }
+      return d
+    }
   } catch { /* nichts gespeichert */ }
   return EMPTY_DOC
 }
@@ -56,6 +61,9 @@ export default function App() {
     commit({ ...latest.current, objects: latest.current.objects.map((o) => (ids.includes(o.id) ? fn(o) : o)) })
 
   const setDocField = <K extends keyof BoardDoc>(key: K, value: BoardDoc[K]) => commit({ ...latest.current, [key]: value })
+  // Ansicht oder Format geändert: passende Spielrichtung vorschlagen, damit das Bild gut gefüllt ist
+  const setFraming = (view: ViewId, orientation: Orientation) =>
+    commit({ ...latest.current, view, orientation, direction: bestDirection(view, orientation) })
 
   const deleteSelected = () => {
     if (!selected.length) return
@@ -224,14 +232,15 @@ export default function App() {
             <Pitch
               view={doc.view}
               orientation={doc.orientation}
+              direction={doc.direction}
               look={doc.look}
               groupRef={groupRef}
               svgProps={{ onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }}
             >
-              {({ u, portrait }) => (
+              {({ u, counter }) => (
                 <>
                   {doc.objects.map((o) => (
-                    <BoardItem key={o.id} obj={o} u={u * doc.globalSize} portrait={portrait} selected={selected.includes(o.id)} onPointerDown={onObjectDown} />
+                    <BoardItem key={o.id} obj={o} u={u * doc.globalSize} counter={counter} selected={selected.includes(o.id)} onPointerDown={onObjectDown} />
                   ))}
                   {marquee && (
                     <rect
@@ -330,14 +339,21 @@ export default function App() {
               <Field label={T('label.view')}>
                 <div className="grid3">
                   {VIEWS.map((v) => (
-                    <button key={v} className={'chip' + (doc.view === v ? ' on' : '')} onClick={() => setDocField('view', v)}>{T(`view.${v}` as TextKey)}</button>
+                    <button key={v} className={'chip' + (doc.view === v ? ' on' : '')} onClick={() => setFraming(v, doc.orientation)}>{T(`view.${v}` as TextKey)}</button>
                   ))}
                 </div>
               </Field>
-              <Field label={T('label.orientation')}>
+              <Field label={T('label.format')}>
                 <div className="segmented two">
                   {(['landscape', 'portrait'] as Orientation[]).map((o) => (
-                    <button key={o} className={doc.orientation === o ? 'on' : ''} onClick={() => setDocField('orientation', o)}>{T(`orient.${o}` as TextKey)}</button>
+                    <button key={o} className={doc.orientation === o ? 'on' : ''} onClick={() => setFraming(doc.view, o)}>{T(`orient.${o}` as TextKey)}</button>
+                  ))}
+                </div>
+              </Field>
+              <Field label={T('label.direction')}>
+                <div className="segmented four">
+                  {DIRECTIONS.map(([d, arrow]) => (
+                    <button key={d} className={doc.direction === d ? 'on' : ''} onClick={() => setDocField('direction', d)} aria-label={d}>{arrow}</button>
                   ))}
                 </div>
               </Field>
@@ -384,7 +400,7 @@ function Preview({ kind }: { kind: ObjKind }) {
   const box = kind === 'goal' ? '-1 -4.5 4.5 9' : kind === 'minigoal' ? '-0.8 -1.6 2.6 3.2' : kind === 'ladder' ? '-2.4 -2.4 4.8 4.8' : '-1.2 -1.2 2.4 2.4'
   return (
     <svg viewBox={box} width="24" height="24" style={{ background: kind === 'goal' || kind === 'minigoal' ? '#2F8A3B' : 'transparent', borderRadius: 4 }}>
-      <BoardItem obj={obj} u={1} portrait={false} selected={false} onPointerDown={() => {}} />
+      <BoardItem obj={obj} u={1} counter={0} selected={false} onPointerDown={() => {}} />
     </svg>
   )
 }

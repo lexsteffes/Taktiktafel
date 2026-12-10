@@ -1,55 +1,89 @@
 // Zeichnet das Spielfeld als SVG (Vektorgrafik).
 // Vorteil von SVG: bleibt bei jeder Größe scharf, lässt sich als Bild/PDF
-// exportieren und Spielerinnen können später einfach "darauf" gelegt werden.
+// exportieren und Spielerinnen können einfach "darauf" gelegt werden.
+//
+// Das Bild hat immer dieselbe Form (Quer 3:2 oder Hoch 2:3).
+// Bei "Halb", "Drittel" usw. wird nur hineingezoomt – wie mit einer Kamera.
 
 import { useId, type ReactNode, type Ref, type SVGProps } from 'react'
 import { viewDef, type PitchSize, type ViewId } from './geometry'
 
-export type Orientation = 'landscape' | 'portrait'
+export type Orientation = 'landscape' | 'portrait' // Bildformat: Quer oder Hoch
+export type Direction = 'right' | 'up' | 'left' | 'down' // wohin das Team angreift
 export type LookId = 'across' | 'along' | 'checks' | 'diagonal' | 'plain' | 'night' | 'white'
 
-interface LookDef { a: string; b: string; line: string; glow: boolean }
+interface LookDef { a: string; b: string; line: string; grain: number }
 
-// Farben je Darstellung: a/b = die zwei Rasentöne, line = Linienfarbe
+// a/b = die zwei Rasentöne, line = Linienfarbe, grain = Stärke der Rasenstruktur
 export const LOOKS: Record<LookId, LookDef> = {
-  across: { a: '#2F8A3B', b: '#297F35', line: 'rgba(255,255,255,0.82)', glow: true },
-  along: { a: '#2F8A3B', b: '#297F35', line: 'rgba(255,255,255,0.82)', glow: true },
-  checks: { a: '#2F8A3B', b: '#297F35', line: 'rgba(255,255,255,0.82)', glow: true },
-  diagonal: { a: '#2F8A3B', b: '#297F35', line: 'rgba(255,255,255,0.82)', glow: true },
-  plain: { a: '#2E8538', b: '#2E8538', line: 'rgba(255,255,255,0.82)', glow: true },
-  night: { a: '#1C2A36', b: '#19252F', line: 'rgba(150,200,235,0.6)', glow: true },
-  white: { a: '#FFFFFF', b: '#FFFFFF', line: '#1A1A1A', glow: false },
+  across: { a: '#4C8D33', b: '#3D7A28', line: 'rgba(255,255,255,0.9)', grain: 1 },
+  along: { a: '#4C8D33', b: '#3D7A28', line: 'rgba(255,255,255,0.9)', grain: 1 },
+  checks: { a: '#4C8D33', b: '#3D7A28', line: 'rgba(255,255,255,0.9)', grain: 1 },
+  diagonal: { a: '#4C8D33', b: '#3D7A28', line: 'rgba(255,255,255,0.9)', grain: 1 },
+  plain: { a: '#46852F', b: '#46852F', line: 'rgba(255,255,255,0.9)', grain: 1 },
+  night: { a: '#1C2A36', b: '#19252F', line: 'rgba(150,200,235,0.6)', grain: 0.4 },
+  white: { a: '#FFFFFF', b: '#FFFFFF', line: '#1A1A1A', grain: 0 },
+}
+
+export const FRAME_ASPECT: Record<Orientation, number> = { landscape: 3 / 2, portrait: 2 / 3 }
+
+// Drehung des Feldes je Spielrichtung (als Matrix) und Gegendrehung für Schrift
+function rotation(dir: Direction, L: number, W: number) {
+  switch (dir) {
+    case 'right': return { m: [1, 0, 0, 1, 0, 0], counter: 0 }
+    case 'up': return { m: [0, -1, 1, 0, 0, L], counter: 90 }
+    case 'left': return { m: [-1, 0, 0, -1, L, W], counter: 180 }
+    case 'down': return { m: [0, 1, -1, 0, W, 0], counter: -90 }
+  }
+}
+
+// Welche Spielrichtung füllt das Bild am besten? (wird beim Wechsel der Ansicht vorgeschlagen)
+export function bestDirection(view: ViewId, orientation: Orientation): Direction {
+  const { viewport: v } = viewDef(view)
+  const along = (v.x1 - v.x0) / (v.y1 - v.y0) // Seitenverhältnis, wenn das Feld waagerecht liegt
+  const target = FRAME_ASPECT[orientation]
+  const fitH = Math.abs(Math.log(along / target))
+  const fitV = Math.abs(Math.log(1 / along / target))
+  return fitH <= fitV ? 'right' : 'up'
 }
 
 interface Props {
   view: ViewId
   orientation: Orientation
+  direction: Direction
   look: LookId
-  // alles, was auf dem Feld liegt (Spielerinnen, Pfeile …), in Metern.
-  // u = Grundgröße für Spielsteine, passend zum sichtbaren Ausschnitt
-  children?: (ctx: { u: number; portrait: boolean }) => ReactNode
+  // alles, was auf dem Feld liegt, in Metern. u = Grundgröße für Spielsteine,
+  // counter = Gegendrehung, damit Nummern immer aufrecht stehen
+  children?: (ctx: { u: number; counter: number }) => ReactNode
   groupRef?: Ref<SVGGElement>       // für die Umrechnung Bildschirm -> Meter
   svgProps?: SVGProps<SVGSVGElement> // z. B. Finger-/Maus-Ereignisse
 }
 
-const MARGIN = 3 // Rand um das Feld in Metern
+const MARGIN = 3 // Rand um den Ausschnitt in Metern
 
-export function Pitch({ view, orientation, look, children, groupRef, svgProps }: Props) {
+export function Pitch({ view, orientation, direction, look, children, groupRef, svgProps }: Props) {
   const uid = useId().replace(/:/g, '')
   const { size, viewport: vp } = viewDef(view)
   const L = size ? size.length : vp.x1
   const W = size ? size.width : vp.y1
   const colors = LOOKS[look]
+  const { m, counter } = rotation(direction, L, W)
 
-  // Hochformat: Feld um 90° drehen, angreifendes Tor oben.
-  const portrait = orientation === 'portrait'
-  const transform = portrait ? `matrix(0,-1,1,0,0,${L})` : undefined
-
-  // Sichtbarer Ausschnitt (viewBox) inklusive Rand
-  const m = MARGIN
-  const box = portrait
-    ? { x: vp.y0 - m, y: L - vp.x1 - m, w: vp.y1 - vp.y0 + 2 * m, h: vp.x1 - vp.x0 + 2 * m }
-    : { x: vp.x0 - m, y: vp.y0 - m, w: vp.x1 - vp.x0 + 2 * m, h: vp.y1 - vp.y0 + 2 * m }
+  // Ausschnitt nach der Drehung berechnen …
+  const pts = [[vp.x0, vp.y0], [vp.x1, vp.y0], [vp.x0, vp.y1], [vp.x1, vp.y1]].map(([x, y]) => [
+    m[0] * x + m[2] * y + m[4],
+    m[1] * x + m[3] * y + m[5],
+  ])
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1])
+  let bx = Math.min(...xs) - MARGIN, by = Math.min(...ys) - MARGIN
+  let bw = Math.max(...xs) - Math.min(...xs) + 2 * MARGIN
+  let bh = Math.max(...ys) - Math.min(...ys) + 2 * MARGIN
+  // … und auf das feste Bildformat erweitern (zentriert), damit die Bildgröße gleich bleibt
+  const A = FRAME_ASPECT[orientation]
+  if (bw / bh < A) { const nw = bh * A; bx -= (nw - bw) / 2; bw = nw }
+  else { const nh = bw / A; by -= (nh - bh) / 2; bh = nh }
+  const box = { x: bx, y: by, w: bw, h: bh }
+  const radius = Math.min(bw, bh) * 0.022
 
   return (
     <svg
@@ -61,74 +95,92 @@ export function Pitch({ view, orientation, look, children, groupRef, svgProps }:
       {...svgProps}
     >
       <defs>
-        <radialGradient id={`glow-${uid}`} cx="50%" cy="40%" r="75%">
-          <stop offset="0%" stopColor="#fff" stopOpacity={look === 'night' ? 0.06 : 0.1} />
-          <stop offset="100%" stopColor="#000" stopOpacity={0.3} />
-        </radialGradient>
-        {/* Alles außerhalb des Ausschnitts wird abgeschnitten (mit runden Ecken) */}
         <clipPath id={`clip-${uid}`}>
-          <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={Math.min(box.w, box.h) * 0.025} />
+          <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={radius} />
         </clipPath>
         <pattern id={`diag-${uid}`} width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <rect width="5" height="10" fill={colors.a} />
           <rect x="5" width="5" height="10" fill={colors.b} />
         </pattern>
+        {/* Rasenstruktur: feine dunkle und helle Halme + große unregelmäßige Flecken */}
+        <filter id={`grainDark-${uid}`} x="0" y="0" width="1" height="1" primitiveUnits="userSpaceOnUse">
+          <feTurbulence type="fractalNoise" baseFrequency={(380 / box.w).toFixed(4)} numOctaves={3} seed={3} />
+          <feColorMatrix type="matrix" values="0 0 0 0 0.05  0 0 0 0 0.14  0 0 0 0 0.02  0 0 0 1.3 -0.58" />
+        </filter>
+        <filter id={`grainLight-${uid}`} x="0" y="0" width="1" height="1" primitiveUnits="userSpaceOnUse">
+          <feTurbulence type="fractalNoise" baseFrequency={(300 / box.w).toFixed(4)} numOctaves={2} seed={11} />
+          <feColorMatrix type="matrix" values="0 0 0 0 0.55  0 0 0 0 0.78  0 0 0 0 0.32  0 0 0 1.1 -0.56" />
+        </filter>
+        <filter id={`patches-${uid}`} x="0" y="0" width="1" height="1" primitiveUnits="userSpaceOnUse">
+          <feTurbulence type="fractalNoise" baseFrequency={(5 / box.w).toFixed(4)} numOctaves={3} seed={5} />
+          <feColorMatrix type="matrix" values="0 0 0 0 0.75  0 0 0 0 0.9  0 0 0 0 0.5  0 0 0 0.7 -0.34" />
+        </filter>
+        {/* Kreidelinien: ganz leicht unregelmäßig */}
+        <filter id={`chalk-${uid}`} x="-5%" y="-5%" width="110%" height="110%" primitiveUnits="userSpaceOnUse">
+          <feTurbulence type="fractalNoise" baseFrequency={(140 / box.w).toFixed(4)} numOctaves={2} seed={7} result="n" />
+          <feDisplacementMap in="SourceGraphic" in2="n" scale={(box.w / 500).toFixed(3)} xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+        <radialGradient id={`glow-${uid}`} cx="50%" cy="45%" r="75%">
+          <stop offset="0%" stopColor="#fff" stopOpacity={0.05} />
+          <stop offset="100%" stopColor="#000" stopOpacity={0.22} />
+        </radialGradient>
       </defs>
 
       <g clipPath={`url(#clip-${uid})`}>
-      <g transform={transform} ref={groupRef}>
-        <Grass look={look} L={L} W={W} uid={uid} />
-        {size && <Lines size={size} color={colors.line} />}
-        {children?.({ u: Math.max(box.w, box.h) / 62, portrait })}
-      </g>
+        <g transform={`matrix(${m.join(',')})`} ref={groupRef}>
+          <Grass look={look} L={L} W={W} uid={uid} />
+        </g>
 
-      {colors.glow && (
-        <rect x={box.x} y={box.y} width={box.w} height={box.h} fill={`url(#glow-${uid})`} pointerEvents="none" />
-      )}
-      {look === 'white' && (
-        <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={Math.min(box.w, box.h) * 0.025} fill="none" stroke="#2A323D" strokeWidth={1} className="pitch-lines" />
-      )}
+        {/* Struktur liegt fest im Bild (nicht gedreht) */}
+        {colors.grain > 0 && (
+          <g opacity={colors.grain} pointerEvents="none">
+            <rect x={box.x} y={box.y} width={box.w} height={box.h} filter={`url(#patches-${uid})`} />
+            <rect x={box.x} y={box.y} width={box.w} height={box.h} filter={`url(#grainDark-${uid})`} />
+            <rect x={box.x} y={box.y} width={box.w} height={box.h} filter={`url(#grainLight-${uid})`} />
+          </g>
+        )}
+
+        <g transform={`matrix(${m.join(',')})`}>
+          {size && <Lines size={size} color={colors.line} filter={colors.grain > 0 ? `url(#chalk-${uid})` : undefined} />}
+          {children?.({ u: Math.max(box.w, box.h) / 62, counter })}
+        </g>
+
+        {look !== 'white' && (
+          <rect x={box.x} y={box.y} width={box.w} height={box.h} fill={`url(#glow-${uid})`} pointerEvents="none" />
+        )}
       </g>
+      {look === 'white' && (
+        <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={radius} fill="none" stroke="#2A323D" strokeWidth={1} className="pitch-lines" />
+      )}
     </svg>
   )
 }
 
-// Rasen: Grundfarbe plus Muster
+// Rasen: Grundfarbe plus Mähmuster (in Feld-Koordinaten, dreht sich also mit)
 function Grass({ look, L, W, uid }: { look: LookId; L: number; W: number; uid: string }) {
   const c = LOOKS[look]
-  const pad = 20
-  const base = <rect x={-pad} y={-pad} width={L + 2 * pad} height={W + 2 * pad} fill={c.a} />
-
+  const pad = 80
   if (look === 'diagonal') {
     return <rect x={-pad} y={-pad} width={L + 2 * pad} height={W + 2 * pad} fill={`url(#diag-${uid})`} />
   }
-
-  // Streifen quer zum Feld (gleichmäßig über die Länge verteilt)
   const across = (fill: string, opacity = 1) => {
     const n = 12, s = L / n
-    return Array.from({ length: n + 6 }, (_, i) => i - 3)
+    return Array.from({ length: n + 24 }, (_, i) => i - 12)
       .filter((i) => i % 2 !== 0)
       .map((i) => <rect key={`a${i}`} x={i * s} y={-pad} width={s} height={W + 2 * pad} fill={fill} opacity={opacity} />)
   }
-  // Streifen längs zum Feld
   const along = (fill: string, opacity = 1) => {
     const n = 10, s = W / n
-    return Array.from({ length: n + 6 }, (_, i) => i - 3)
+    return Array.from({ length: n + 24 }, (_, i) => i - 12)
       .filter((i) => i % 2 !== 0)
       .map((i) => <rect key={`b${i}`} x={-pad} y={i * s} width={L + 2 * pad} height={s} fill={fill} opacity={opacity} />)
   }
-
   return (
     <>
-      {base}
+      <rect x={-pad} y={-pad} width={L + 2 * pad} height={W + 2 * pad} fill={c.a} />
       {(look === 'across' || look === 'night') && across(c.b)}
       {look === 'along' && along(c.b)}
-      {look === 'checks' && (
-        <>
-          {across(c.b)}
-          {along('#ffffff', 0.05)}
-        </>
-      )}
+      {look === 'checks' && (<>{across(c.b)}{along('#ffffff', 0.05)}</>)}
     </>
   )
 }
@@ -144,31 +196,26 @@ function arc(cx: number, cy: number, r: number, from: number, to: number): strin
 }
 
 // Alle Spielfeldlinien
-function Lines({ size: s, color }: { size: PitchSize; color: string }) {
+function Lines({ size: s, color, filter }: { size: PitchSize; color: string; filter?: string }) {
   const L = s.length, W = s.width, cy = W / 2
   const theta = Math.acos((s.boxDepth - s.spot) / s.circle)
-  const stroke = { fill: 'none', stroke: color, strokeWidth: 2.2 }
   return (
-    <g {...stroke} strokeLinejoin="round" className="pitch-lines">
+    <g fill="none" stroke={color} strokeWidth={2.6} strokeLinejoin="round" className="pitch-lines" filter={filter} pointerEvents="none">
       <rect x={0} y={0} width={L} height={W} />
       <line x1={L / 2} y1={0} x2={L / 2} y2={W} />
       <circle cx={L / 2} cy={cy} r={s.circle} />
-      {/* eigenes Tor (links) */}
       <rect x={0} y={cy - s.boxWidth / 2} width={s.boxDepth} height={s.boxWidth} />
       <rect x={0} y={cy - s.areaWidth / 2} width={s.areaDepth} height={s.areaWidth} />
       <path d={arc(s.spot, cy, s.circle, -theta, theta)} />
       <rect x={-2} y={cy - s.goalWidth / 2} width={2} height={s.goalWidth} />
-      {/* gegnerisches Tor (rechts) */}
       <rect x={L - s.boxDepth} y={cy - s.boxWidth / 2} width={s.boxDepth} height={s.boxWidth} />
       <rect x={L - s.areaDepth} y={cy - s.areaWidth / 2} width={s.areaDepth} height={s.areaWidth} />
       <path d={arc(L - s.spot, cy, s.circle, Math.PI - theta, Math.PI + theta)} />
       <rect x={L} y={cy - s.goalWidth / 2} width={2} height={s.goalWidth} />
-      {/* Eckfahnen-Bögen */}
       <path d={arc(0, 0, 1, 0, Math.PI / 2)} />
       <path d={arc(L, 0, 1, Math.PI / 2, Math.PI)} />
       <path d={arc(L, W, 1, Math.PI, Math.PI * 1.5)} />
       <path d={arc(0, W, 1, Math.PI * 1.5, Math.PI * 2)} />
-      {/* Punkte: Anstoß und Elfmeter */}
       <g fill={color} stroke="none">
         <circle cx={L / 2} cy={cy} r={0.35} />
         <circle cx={s.spot} cy={cy} r={0.3} />

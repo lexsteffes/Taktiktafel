@@ -2,7 +2,7 @@
 // Alles, was auf dem Feld liegt, ist ein "Objekt" mit Position in Metern.
 
 import type { ViewId } from './pitch/geometry'
-import type { LookId, Orientation } from './pitch/Pitch'
+import type { Direction, LookId, Orientation } from './pitch/Pitch'
 
 export type ObjKind =
   | 'player' | 'ball'
@@ -25,7 +25,8 @@ export interface BoardObject {
 
 export interface BoardDoc {
   view: ViewId
-  orientation: Orientation
+  orientation: Orientation   // Bildformat Quer/Hoch
+  direction: Direction       // Spielrichtung (wohin Team A angreift)
   look: LookId
   globalSize: number // Größe aller Objekte zusammen
   objects: BoardObject[]
@@ -76,5 +77,5 @@ export function makeObject(tool: PlaceTool, x: number, y: number, existing: Boar
 }
 
 export const EMPTY_DOC: BoardDoc = {
-  view: 'half', orientation: 'landscape', look: 'across', globalSize: 1, objects: [],
+  view: 'half', orientation: 'landscape', direction: 'up', look: 'across', globalSize: 1, objects: [],
 }
