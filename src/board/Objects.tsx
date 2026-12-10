@@ -1,104 +1,123 @@
-// Zeichnet die Objekte (Spielerinnen, Ball, Material) auf das Feld.
-// "u" ist eine Grundgröße, die sich nach dem sichtbaren Ausschnitt richtet:
-// So sind Spielerinnen auf dem ganzen Feld und im Strafraum ähnlich groß.
+// Zeichnet alles, was auf dem Feld liegt: Spielerinnen, Ball, Material,
+// Pfeile/Linien und Zonen – plus die Griffe zum Drehen, Biegen und Ziehen.
+//
+// Zwei Maßstäbe:
+//  k  = Größe der Spielsteine in Metern (wächst beim Hineinzoomen mit)
+//  hu = Bildschirm-Einheit für Griffe und Linienstärke (bleibt beim Zoomen gleich)
 
 import type { PointerEvent } from 'react'
-import { textOn, type BoardObject } from '../model'
+import { darker, textOn, type BoardObject, type Pt } from '../model'
 
-interface Props {
+export type HandleKind = 'p0' | 'p1' | 'mid' | 'rotate'
+
+interface ItemProps {
   obj: BoardObject
-  u: number               // Grundgröße in Metern
-  counter: number         // Gegendrehung, damit Schrift aufrecht bleibt
+  k: number
+  hu: number
+  counter: number
   selected: boolean
+  showHandles: boolean
   onPointerDown: (e: PointerEvent, obj: BoardObject) => void
+  onHandleDown?: (e: PointerEvent, obj: BoardObject, h: HandleKind) => void
 }
 
 // Objekte in echter Größe (Meter), die sich mit dem Feld mitdrehen
 const REAL_SIZE = new Set(['goal', 'minigoal', 'ladder'])
+const AMBER = '#FFB020'
 
-export function BoardItem({ obj, u, counter, selected, onPointerDown }: Props) {
+export function BoardItem(props: ItemProps) {
+  const { obj } = props
+  if (obj.kind === 'line') return <LineItem {...props} />
+  if (obj.kind === 'zone') return <ZoneItem {...props} />
+  return <TokenItem {...props} />
+}
+
+// ---------------------------------------------------------------------------
+// Spielsteine und Material
+// ---------------------------------------------------------------------------
+function TokenItem({ obj, k, hu, counter, selected, showHandles, onPointerDown, onHandleDown }: ItemProps) {
   const real = REAL_SIZE.has(obj.kind)
   const turn = (real ? 0 : counter) + obj.rotation
-  const k = real ? obj.size : u * obj.size // Maßstab: echte Meter oder Token-Größe
+  const scale = real ? obj.size : k * obj.size
+  const handleR = (0.5 * hu) / scale
+  const rotR = rotateHandleDistance(obj)
+  // Schrift (Nummer/Name) soll nie mitgedreht werden
+  const textTurn = -obj.rotation
 
   return (
-    <g
-      transform={`translate(${obj.x} ${obj.y}) rotate(${turn}) scale(${k})`}
-      onPointerDown={(e) => onPointerDown(e, obj)}
-      style={{ cursor: 'grab' }}
-    >
-      <Shape obj={obj} />
+    <g transform={`translate(${obj.x} ${obj.y}) rotate(${turn}) scale(${scale})`}>
+      <g onPointerDown={(e) => onPointerDown(e, obj)} style={{ cursor: 'grab' }}>
+        <Shape obj={obj} textTurn={textTurn} />
+      </g>
       {selected && <Highlight obj={obj} />}
+      {selected && showHandles && rotR !== null && onHandleDown && (
+        <g onPointerDown={(e) => onHandleDown(e, obj, 'rotate')} style={{ cursor: 'grab' }}>
+          <line x1={0} y1={0} x2={0} y2={-rotR} stroke={AMBER} strokeWidth={handleR * 0.25} />
+          <circle cy={-rotR} r={handleR} fill="#fff" stroke={AMBER} strokeWidth={handleR * 0.35} />
+          <path d={`M${-handleR * 0.45} ${-rotR} a${handleR * 0.45} ${handleR * 0.45} 0 1 1 ${handleR * 0.45} ${handleR * 0.45}`} fill="none" stroke="#14171A" strokeWidth={handleR * 0.18} />
+        </g>
+      )}
     </g>
   )
 }
 
-// Die eigentliche Form, gezeichnet in "Einheiten" um den Mittelpunkt
-function Shape({ obj }: { obj: BoardObject }) {
+function rotateHandleDistance(o: BoardObject): number | null {
+  switch (o.kind) {
+    case 'player': return o.shape === 'vision' ? 2.9 : null
+    case 'dummy': return 2.1
+    case 'hurdle': return 1.9
+    case 'ladder': return 1.4
+    case 'goal': return 5.2
+    case 'minigoal': return 2.1
+    default: return null
+  }
+}
+
+function Shape({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
   const c = obj.color
+  const edge = darker(c, 0.45)
   switch (obj.kind) {
-    case 'player': {
-      const fg = textOn(c)
-      const edge = c.toUpperCase() === '#FFFFFF' ? '#1A1D21' : '#FFFFFF'
-      const body =
-        obj.shape === 'triangle' ? <path d="M0 -1.6 L1.5 1.05 L-1.5 1.05 Z" fill={c} stroke={edge} strokeWidth={0.16} strokeLinejoin="round" />
-        : obj.shape === 'shirt' ? <path d="M-0.65 -1.35 L-1.5 -0.85 L-1.1 -0.15 L-0.8 -0.35 L-0.8 1.4 L0.8 1.4 L0.8 -0.35 L1.1 -0.15 L1.5 -0.85 L0.65 -1.35 Q0 -0.85 -0.65 -1.35 Z" fill={c} stroke={edge} strokeWidth={0.16} strokeLinejoin="round" />
-        : <circle r={1.5} fill={c} stroke={edge} strokeWidth={0.16} />
-      const ty = obj.shape === 'triangle' ? 0.55 : obj.shape === 'shirt' ? 0.45 : 0
+    case 'player': return <Player obj={obj} textTurn={textTurn} />
+    case 'ball': return <Ball />
+    case 'cone': // Markierungshaube: flache Kuppel mit Loch, einfarbig
       return (
-        <>
-          {body}
-          {obj.number && (
-            <text y={ty} textAnchor="middle" dominantBaseline="central" fill={fg} fontSize={obj.number.length > 2 ? 0.95 : 1.25} fontWeight={700} fontFamily="Inter, system-ui, sans-serif" style={{ pointerEvents: 'none', userSelect: 'none' }}>
-              {obj.number}
-            </text>
-          )}
-          {obj.name && (
-            <g style={{ pointerEvents: 'none' }}>
-              <rect x={-obj.name.length * 0.34 - 0.4} y={1.75} width={obj.name.length * 0.68 + 0.8} height={1.15} rx={0.57} fill="rgba(14,17,22,0.8)" />
-              <text y={2.35} textAnchor="middle" dominantBaseline="central" fill="#fff" fontSize={0.8} fontWeight={600} fontFamily="Inter, system-ui, sans-serif">{obj.name}</text>
-            </g>
-          )}
-        </>
+        <g>
+          <circle r={0.68} fill={c} stroke={edge} strokeWidth={0.07} />
+          <circle r={0.42} fill="none" stroke={darker(c, 0.12)} strokeWidth={0.06} />
+          <circle r={0.16} fill={darker(c, 0.5)} />
+        </g>
       )
-    }
-    case 'ball':
-      return <Ball />
-    case 'cone':
+    case 'disc': // flacher Markierungsteller
+      return <circle r={0.55} fill="none" stroke={c} strokeWidth={0.26} />
+    case 'pole': // Slalomstange von oben: Fuß + Stange
       return (
-        <>
-          <path d="M0 -1 L0.9 0.75 L-0.9 0.75 Z" fill={c} stroke="rgba(0,0,0,0.35)" strokeWidth={0.08} strokeLinejoin="round" />
-          <path d="M-0.45 -0.1 L0.45 -0.1" stroke="#fff" strokeWidth={0.18} />
-        </>
+        <g>
+          <circle r={0.5} fill={darker(c, 0.15)} opacity={0.55} />
+          <circle r={0.26} fill={c} stroke={edge} strokeWidth={0.06} />
+        </g>
       )
-    case 'disc':
+    case 'dummy': // Freistoß-Dummy von oben: Schultern + Kopf
       return (
-        <>
-          <circle r={0.75} fill={c} stroke="rgba(0,0,0,0.3)" strokeWidth={0.08} />
-          <circle r={0.25} fill="rgba(0,0,0,0.25)" />
-        </>
-      )
-    case 'pole':
-      return (
-        <>
-          <circle r={0.55} fill="#fff" stroke="rgba(0,0,0,0.35)" strokeWidth={0.08} />
-          <circle r={0.32} fill={c} />
-        </>
-      )
-    case 'dummy':
-      return (
-        <>
-          <rect x={-1.1} y={-0.45} width={2.2} height={0.9} rx={0.45} fill={c} stroke="rgba(0,0,0,0.35)" strokeWidth={0.08} />
-          <circle r={0.38} fill={c} stroke="rgba(0,0,0,0.35)" strokeWidth={0.08} />
-        </>
+        <g>
+          <rect x={-1.15} y={-0.36} width={2.3} height={0.72} rx={0.36} fill={c} stroke={edge} strokeWidth={0.07} />
+          <circle r={0.34} fill={darker(c, 0.15)} stroke={edge} strokeWidth={0.07} />
+        </g>
       )
     case 'ring':
-      return <circle r={0.9} fill="none" stroke={c} strokeWidth={0.28} />
-    case 'ladder': {
-      // 4 m lang, 0,5 m breit
+      return <circle r={0.85} fill="none" stroke={c} strokeWidth={0.13} />
+    case 'hurdle': // Hürde: Querstange mit zwei Füßen
+      return (
+        <g stroke={c} strokeLinecap="round">
+          <line x1={-1.1} y1={0} x2={1.1} y2={0} strokeWidth={0.22} />
+          <line x1={-1.1} y1={-0.35} x2={-1.1} y2={0.35} strokeWidth={0.16} />
+          <line x1={1.1} y1={-0.35} x2={1.1} y2={0.35} strokeWidth={0.16} />
+          <rect x={-1.4} y={-0.6} width={2.8} height={1.2} fill="transparent" stroke="none" />
+        </g>
+      )
+    case 'ladder': { // 4 m × 0,5 m
       const rungs = Array.from({ length: 9 }, (_, i) => -2 + i * 0.5)
       return (
-        <g stroke={c} strokeWidth={0.08} fill="none">
+        <g stroke={c} strokeWidth={0.07} fill="none" strokeLinecap="round">
           <line x1={-2} y1={-0.25} x2={2} y2={-0.25} />
           <line x1={-2} y1={0.25} x2={2} y2={0.25} />
           {rungs.map((x) => <line key={x} x1={x} y1={-0.25} x2={x} y2={0.25} />)}
@@ -107,51 +126,275 @@ function Shape({ obj }: { obj: BoardObject }) {
       )
     }
     case 'goal':
-    case 'minigoal': {
-      // Großes Tor 7,32 × 2 m, Minitor 2 × 1 m; Öffnung zeigt nach links (-x)
-      const w = obj.kind === 'goal' ? 7.32 : 2
-      const d = obj.kind === 'goal' ? 2 : 1
-      return (
-        <g>
-          <rect x={0} y={-w / 2} width={d} height={w} fill="rgba(255,255,255,0.18)" />
-          <path d={`M0 ${-w / 2} L${d} ${-w / 2} L${d} ${w / 2} L0 ${w / 2}`} fill="none" stroke={c} strokeWidth={obj.kind === 'goal' ? 0.22 : 0.15} strokeLinejoin="round" />
-          <rect x={-0.5} y={-w / 2 - 0.5} width={d + 1} height={w + 1} fill="transparent" />
-        </g>
-      )
-    }
+    case 'minigoal':
+      return <Goal big={obj.kind === 'goal'} color={c} />
+    default:
+      return null
   }
 }
 
-function Ball() {
-  // Klassischer Fußball mit Fünfecken
-  const pt = (r: number, deg: number) => {
-    const a = (deg * Math.PI) / 180
-    return `${(r * Math.cos(a)).toFixed(3)},${(r * Math.sin(a)).toFixed(3)}`
-  }
-  const center = [-90, -18, 54, 126, 198].map((a) => pt(0.27, a)).join(' ')
+function Player({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
+  const c = obj.color
+  const fg = textOn(c)
+  const ring = c.toUpperCase() === '#FFFFFF' ? '#2A2F36' : '#FFFFFF'
+  const shape = obj.shape ?? 'circle'
+  const clipId = `ph-${obj.id}`
+  const num = obj.number?.trim()
+  const name = obj.name?.trim()
+  const labelY = shape === 'shirt' ? 1.9 : 1.95
+
   return (
     <g>
-      <circle r={0.75} fill="#fff" stroke="#15181C" strokeWidth={0.08} />
-      {[-54, 18, 90, 162, 234].map((a) => (
-        <polygon key={a} points={`${pt(0.53, a - 16)} ${pt(0.53, a + 16)} ${pt(0.74, a + 22)} ${pt(0.74, a - 22)}`} fill="#15181C" />
-      ))}
-      <polygon points={center} fill="#15181C" />
-      {[-90, -18, 54, 126, 198].map((a) => (
-        <line key={a} x1={pt(0.27, a).split(',')[0]} y1={pt(0.27, a).split(',')[1]} x2={pt(0.53, a).split(',')[0]} y2={pt(0.53, a).split(',')[1]} stroke="#15181C" strokeWidth={0.05} />
-      ))}
+      {/* Blickrichtung: Sichtkegel nach vorne */}
+      {shape === 'vision' && (
+        <path d={`M0 0 L${-Math.sin(0.62) * 5.5} ${-Math.cos(0.62) * 5.5} A5.5 5.5 0 0 1 ${Math.sin(0.62) * 5.5} ${-Math.cos(0.62) * 5.5} Z`}
+          fill={c} opacity={0.28} stroke={c} strokeWidth={0.06} strokeOpacity={0.7} />
+      )}
+      {/* weicher Schatten unter dem Spielstein */}
+      {shape !== 'shirt' && <circle cy={0.18} r={1.38} fill="#000" opacity={0.22} />}
+
+      {shape === 'circle' || shape === 'vision' ? (
+        <>
+          <circle r={1.3} fill={c} stroke={ring} strokeWidth={0.2} />
+          {shape === 'vision' && <path d="M-0.42 -1.02 L0 -1.55 L0.42 -1.02 Z" fill={ring} />}
+        </>
+      ) : shape === 'triangle' ? (
+        <path d="M0 -1.45 L1.35 0.95 L-1.35 0.95 Z" fill={c} stroke={ring} strokeWidth={0.18} strokeLinejoin="round" />
+      ) : shape === 'shirt' ? (
+        <g>
+          <path d={SHIRT} transform="translate(0 0.16)" fill="#000" opacity={0.22} />
+          <path d={SHIRT} fill={c} stroke={darker(c, 0.35)} strokeWidth={0.07} strokeLinejoin="round" />
+          <path d="M-0.42 -1.18 Q0 -0.82 0.42 -1.18" fill="none" stroke={darker(c, 0.35)} strokeWidth={0.07} />
+        </g>
+      ) : (
+        <g>
+          <clipPath id={clipId}><circle r={1.2} /></clipPath>
+          <circle r={1.3} fill={c} />
+          {obj.photo
+            ? <image href={obj.photo} x={-1.2} y={-1.2} width={2.4} height={2.4} clipPath={`url(#${clipId})`} preserveAspectRatio="xMidYMid slice" />
+            : <circle r={1.2} fill="#5C6470" />}
+          <circle r={1.25} fill="none" stroke={c} strokeWidth={0.18} />
+        </g>
+      )}
+
+      <g transform={`rotate(${textTurn})`} style={{ pointerEvents: 'none', userSelect: 'none' }}>
+        {num && shape !== 'photo' && (
+          <text y={shape === 'triangle' ? 0.32 : shape === 'shirt' ? 0.12 : 0.02} textAnchor="middle" dominantBaseline="central" fill={fg}
+            fontSize={num.length > 2 ? 0.9 : 1.15} fontWeight={700} fontFamily="Inter, system-ui, sans-serif" letterSpacing={-0.03}>
+            {num}
+          </text>
+        )}
+        {num && shape === 'photo' && (
+          <g>
+            <circle cx={0.95} cy={-0.95} r={0.55} fill={c} stroke="#fff" strokeWidth={0.1} />
+            <text x={0.95} y={-0.93} textAnchor="middle" dominantBaseline="central" fill={fg} fontSize={0.62} fontWeight={700} fontFamily="Inter, system-ui, sans-serif">{num}</text>
+          </g>
+        )}
+        {name && (
+          <text y={labelY} textAnchor="middle" dominantBaseline="hanging" fill="#fff" fontSize={0.82} fontWeight={700}
+            fontFamily="Inter, system-ui, sans-serif" stroke="rgba(0,0,0,0.55)" strokeWidth={0.22} paintOrder="stroke" letterSpacing={0.02}>
+            {name.toUpperCase()}
+          </text>
+        )}
+      </g>
     </g>
   )
 }
 
-// Markierung um ausgewählte Objekte
+const SHIRT = 'M-0.55 -1.32 L-1.45 -0.9 L-1.1 -0.05 L-0.78 -0.2 L-0.78 1.3 Q0 1.42 0.78 1.3 L0.78 -0.2 L1.1 -0.05 L1.45 -0.9 L0.55 -1.32 Q0 -0.95 -0.55 -1.32 Z'
+
+function Ball() {
+  const pt = (r: number, deg: number) => {
+    const a = (deg * Math.PI) / 180
+    return [r * Math.cos(a), r * Math.sin(a)]
+  }
+  const poly = (pts: number[][]) => pts.map((p) => p.map((v) => v.toFixed(3)).join(',')).join(' ')
+  const angles = [-90, -18, 54, 126, 198]
+  return (
+    <g>
+      <circle cy={0.1} r={0.62} fill="#000" opacity={0.22} />
+      <circle r={0.6} fill="#fff" stroke="#15181C" strokeWidth={0.06} />
+      {[-54, 18, 90, 162, 234].map((a) => (
+        <polygon key={a} points={poly([pt(0.42, a - 16), pt(0.42, a + 16), pt(0.59, a + 22), pt(0.59, a - 22)])} fill="#15181C" />
+      ))}
+      <polygon points={poly(angles.map((a) => pt(0.22, a)))} fill="#15181C" />
+      {angles.map((a) => {
+        const [x1, y1] = pt(0.22, a), [x2, y2] = pt(0.42, a)
+        return <line key={a} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#15181C" strokeWidth={0.04} />
+      })}
+    </g>
+  )
+}
+
+function Goal({ big, color }: { big: boolean; color: string }) {
+  // Öffnung zeigt nach links (-x); Netz als feines Gitter
+  const w = big ? 7.32 : 2, d = big ? 2 : 1, s = big ? 0.4 : 0.25
+  const lines = []
+  for (let y = -w / 2 + s; y < w / 2; y += s) lines.push(<line key={`h${y}`} x1={0} y1={y} x2={d} y2={y} />)
+  for (let x = s; x < d; x += s) lines.push(<line key={`v${x}`} x1={x} y1={-w / 2} x2={x} y2={w / 2} />)
+  return (
+    <g>
+      <rect x={0} y={-w / 2} width={d} height={w} fill="rgba(255,255,255,0.12)" />
+      <g stroke="rgba(255,255,255,0.55)" strokeWidth={big ? 0.035 : 0.025}>{lines}</g>
+      <path d={`M0 ${-w / 2} L${d} ${-w / 2} L${d} ${w / 2} L0 ${w / 2}`} fill="none" stroke={color} strokeWidth={big ? 0.12 : 0.08} strokeLinejoin="round" opacity={0.8} />
+      <line x1={0} y1={-w / 2} x2={0} y2={w / 2} stroke={color} strokeWidth={big ? 0.24 : 0.14} strokeLinecap="round" />
+      <rect x={-0.6} y={-w / 2 - 0.6} width={d + 1.2} height={w + 1.2} fill="transparent" />
+    </g>
+  )
+}
+
 function Highlight({ obj }: { obj: BoardObject }) {
+  const st = { fill: 'none', stroke: AMBER, strokeDasharray: '0.45 0.3' }
   if (obj.kind === 'goal' || obj.kind === 'minigoal') {
     const w = obj.kind === 'goal' ? 7.32 : 2, d = obj.kind === 'goal' ? 2 : 1
-    return <rect x={-0.6} y={-w / 2 - 0.6} width={d + 1.2} height={w + 1.2} rx={0.4} fill="none" stroke="#FFB020" strokeWidth={0.15} strokeDasharray="0.5 0.35" />
+    return <rect x={-0.6} y={-w / 2 - 0.6} width={d + 1.2} height={w + 1.2} rx={0.4} strokeWidth={0.12} {...st} pointerEvents="none" />
   }
-  if (obj.kind === 'ladder') {
-    return <rect x={-2.4} y={-0.7} width={4.8} height={1.4} rx={0.3} fill="none" stroke="#FFB020" strokeWidth={0.12} strokeDasharray="0.4 0.3" />
+  if (obj.kind === 'ladder') return <rect x={-2.4} y={-0.7} width={4.8} height={1.4} rx={0.3} strokeWidth={0.1} {...st} pointerEvents="none" />
+  if (obj.kind === 'dummy' || obj.kind === 'hurdle') return <rect x={-1.5} y={-0.75} width={3} height={1.5} rx={0.5} strokeWidth={0.12} {...st} pointerEvents="none" />
+  const r = obj.kind === 'player' ? 1.85 : 1.05
+  return <circle r={r} strokeWidth={0.16} {...st} pointerEvents="none" />
+}
+
+// ---------------------------------------------------------------------------
+// Linien und Pfeile
+// ---------------------------------------------------------------------------
+function bez(p0: Pt, c: Pt, p1: Pt, t: number): Pt {
+  const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, d = t * t
+  return { x: a * p0.x + b * c.x + d * p1.x, y: a * p0.y + b * c.y + d * p1.y }
+}
+export function curveMid(o: BoardObject): Pt {
+  const [p0, p1] = o.points!
+  const c = o.ctrl ?? { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
+  return bez(p0, c, p1, 0.5)
+}
+
+// Punkte entlang der Linie (gleichmäßig verteilt)
+function sample(o: BoardObject, n = 60): Pt[] {
+  const [p0, p1] = o.points!
+  const c = o.ctrl ?? { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
+  return Array.from({ length: n + 1 }, (_, i) => bez(p0, c, p1, i / n))
+}
+const toPath = (pts: Pt[]) => 'M' + pts.map((p) => `${p.x.toFixed(3)} ${p.y.toFixed(3)}`).join(' L')
+
+function offsetPath(pts: Pt[], off: (i: number, dist: number) => number): Pt[] {
+  let dist = 0
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]
+    if (i > 0) dist += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y)
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1
+    const o = off(i, dist)
+    return { x: p.x - (dy / len) * o, y: p.y + (dx / len) * o }
+  })
+}
+
+function LineItem({ obj, hu, selected, showHandles, onPointerDown, onHandleDown }: ItemProps) {
+  const style = obj.lineStyle ?? 'pass'
+  const w = 0.24 * hu * obj.size
+  const head = style !== 'line'
+  const pts = sample(obj)
+  const total = pts.reduce((s, p, i) => (i ? s + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0), 0)
+  // Pfeilspitze: am Ende ein Stück abschneiden, damit die Linie nicht durch die Spitze ragt
+  const headLen = 1.15 * hu * obj.size
+  let body = pts
+  if (head && total > headLen) {
+    let d = 0, cut = pts.length - 1
+    for (let i = pts.length - 1; i > 0; i--) { d += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); if (d >= headLen * 0.85) { cut = i; break } }
+    body = pts.slice(0, cut + 1)
   }
-  const r = obj.kind === 'player' ? 2.1 : 1.35
-  return <circle r={r} fill="none" stroke="#FFB020" strokeWidth={0.2} strokeDasharray="0.6 0.4" />
+  const end = pts[pts.length - 1]
+  const before = body[body.length - 1]
+  const ang = Math.atan2(end.y - before.y, end.x - before.x)
+  const hw = 0.5 * headLen
+  const headPts = [
+    end,
+    { x: end.x - Math.cos(ang) * headLen - Math.sin(ang) * hw, y: end.y - Math.sin(ang) * headLen + Math.cos(ang) * hw },
+    { x: end.x - Math.cos(ang) * headLen + Math.sin(ang) * hw, y: end.y - Math.sin(ang) * headLen - Math.cos(ang) * hw },
+  ]
+
+  let strokes: string[] = [toPath(body)]
+  if (style === 'dribble') {
+    const amp = 0.42 * hu * obj.size, wave = 2.1 * hu * obj.size
+    const bodyLen = Math.max(0.001, total - headLen)
+    const straight = Math.min(1.2 * hu, bodyLen * 0.3)
+    strokes = [toPath(offsetPath(body, (_, dist) => (dist < bodyLen - straight ? Math.sin((dist / wave) * Math.PI * 2) * amp : 0)))]
+  } else if (style === 'shot') {
+    const g = 0.22 * hu * obj.size
+    strokes = [toPath(offsetPath(body, () => g)), toPath(offsetPath(body, () => -g))]
+  }
+  const dash = style === 'run' ? `${0.75 * hu} ${0.5 * hu}` : undefined
+
+  return (
+    <g>
+      <g onPointerDown={(e) => onPointerDown(e, obj)} style={{ cursor: 'grab' }}>
+        {/* breiter, unsichtbarer Streifen zum leichteren Antippen */}
+        <path d={toPath(pts)} fill="none" stroke="transparent" strokeWidth={1.8 * hu} strokeLinecap="round" />
+        {selected && <path d={toPath(pts)} fill="none" stroke={AMBER} strokeOpacity={0.45} strokeWidth={w + 0.5 * hu} strokeLinecap="round" />}
+        {strokes.map((d, i) => (
+          <path key={i} d={d} fill="none" stroke={obj.color} strokeWidth={style === 'shot' ? w * 0.8 : w} strokeDasharray={dash} strokeLinecap="round" strokeLinejoin="round" />
+        ))}
+        {head && <polygon points={headPts.map((p) => `${p.x},${p.y}`).join(' ')} fill={obj.color} stroke={obj.color} strokeWidth={w * 0.4} strokeLinejoin="round" />}
+      </g>
+      {selected && showHandles && onHandleDown && (
+        <>
+          <Handle at={obj.points![0]} hu={hu} onDown={(e) => onHandleDown(e, obj, 'p0')} />
+          <Handle at={obj.points![1]} hu={hu} onDown={(e) => onHandleDown(e, obj, 'p1')} />
+          <Handle at={curveMid(obj)} hu={hu} onDown={(e) => onHandleDown(e, obj, 'mid')} bend />
+        </>
+      )}
+    </g>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Zonen
+// ---------------------------------------------------------------------------
+function smoothClosed(pts: Pt[]): string {
+  if (pts.length < 3) return toPath(pts)
+  const mid = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+  let d = `M${mid(pts[pts.length - 1], pts[0]).x} ${mid(pts[pts.length - 1], pts[0]).y}`
+  pts.forEach((p, i) => { const m = mid(p, pts[(i + 1) % pts.length]); d += ` Q${p.x} ${p.y} ${m.x} ${m.y}` })
+  return d + 'Z'
+}
+
+function ZoneItem({ obj, hu, selected, showHandles, onPointerDown, onHandleDown }: ItemProps) {
+  const [p0, p1] = obj.points!
+  const x = Math.min(p0.x, p1.x), y = Math.min(p0.y, p1.y)
+  const w = Math.abs(p1.x - p0.x), h = Math.abs(p1.y - p0.y)
+  const sw = 0.16 * hu
+  const common = {
+    fill: obj.color, fillOpacity: obj.opacity ?? 0.25,
+    stroke: obj.border === 'none' ? 'none' : obj.color, strokeWidth: sw, strokeOpacity: 0.95,
+    strokeDasharray: obj.border === 'dashed' ? `${0.7 * hu} ${0.45 * hu}` : undefined,
+    strokeLinejoin: 'round' as const,
+  }
+  const shape = obj.zoneShape === 'ellipse'
+    ? <ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} {...common} />
+    : obj.zoneShape === 'free'
+      ? <path d={smoothClosed(obj.points!)} {...common} />
+      : <rect x={x} y={y} width={w} height={h} rx={0.6 * hu} {...common} />
+  return (
+    <g>
+      <g onPointerDown={(e) => onPointerDown(e, obj)} style={{ cursor: 'grab' }}>
+        {shape}
+        {selected && (obj.zoneShape === 'free'
+          ? <path d={smoothClosed(obj.points!)} fill="none" stroke={AMBER} strokeWidth={sw * 1.4} />
+          : <rect x={x} y={y} width={w} height={h} fill="none" stroke={AMBER} strokeWidth={sw} strokeDasharray={`${0.4 * hu} ${0.3 * hu}`} />)}
+      </g>
+      {selected && showHandles && onHandleDown && obj.zoneShape !== 'free' && (
+        <>
+          <Handle at={p0} hu={hu} onDown={(e) => onHandleDown(e, obj, 'p0')} />
+          <Handle at={p1} hu={hu} onDown={(e) => onHandleDown(e, obj, 'p1')} />
+        </>
+      )}
+    </g>
+  )
+}
+
+function Handle({ at, hu, onDown, bend }: { at: Pt; hu: number; onDown: (e: PointerEvent) => void; bend?: boolean }) {
+  return (
+    <g onPointerDown={onDown} style={{ cursor: 'grab' }}>
+      <circle cx={at.x} cy={at.y} r={1.1 * hu} fill="transparent" />
+      <circle cx={at.x} cy={at.y} r={0.48 * hu} fill={bend ? AMBER : '#fff'} stroke={bend ? '#fff' : AMBER} strokeWidth={0.18 * hu} />
+    </g>
+  )
 }

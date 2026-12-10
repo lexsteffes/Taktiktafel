@@ -144,3 +144,17 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
   .panel { width: auto; max-height: 38%; border-left: 0; border-top: 1px solid var(--border); }
   .lang { display: none; }
 }
+
+/* ---------- Ergänzungen Etappe 2b ---------- */
+.segmented.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.segmented.five button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 0; font-size: 10px; line-height: 1.1; }
+.row.between { justify-content: space-between; align-items: center; }
+.switch { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.switch input { width: 20px; height: 20px; accent-color: var(--accent); }
+.link { border: 0; background: none; color: var(--accent); font-size: 13px; padding: 4px 0; }
+.custom-color { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.custom-color input { width: 36px; height: 30px; border: 1px solid var(--border); border-radius: 8px; background: none; padding: 0; }
+.chip.full { width: 100%; margin-top: 8px; }
+.hint.small-top { font-size: 12px; }
+.swatches { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.flyout { max-height: 70vh; overflow-y: auto; }

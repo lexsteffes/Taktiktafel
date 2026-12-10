@@ -6,9 +6,13 @@ import type { Direction, LookId, Orientation } from './pitch/Pitch'
 
 export type ObjKind =
   | 'player' | 'ball'
-  | 'cone' | 'disc' | 'pole' | 'dummy' | 'ring' | 'ladder' | 'goal' | 'minigoal'
+  | 'cone' | 'disc' | 'pole' | 'dummy' | 'ring' | 'hurdle' | 'ladder' | 'goal' | 'minigoal'
+  | 'line' | 'zone'
 
-export type Shape = 'circle' | 'triangle' | 'shirt'
+export type Shape = 'circle' | 'triangle' | 'shirt' | 'photo' | 'vision'
+export type LineStyle = 'run' | 'pass' | 'dribble' | 'shot' | 'line'
+export type ZoneShape = 'rect' | 'ellipse' | 'free'
+export interface Pt { x: number; y: number }
 
 export interface BoardObject {
   id: string
@@ -16,47 +20,67 @@ export interface BoardObject {
   x: number          // Position entlang des Feldes (Meter)
   y: number          // Position quer (Meter)
   size: number       // 1 = normal, 1.5 = 50 % größer
-  rotation: number   // Drehung in Grad (für Tore, Leitern …)
+  rotation: number   // Drehung in Grad
   color: string
-  number?: string    // Rückennummer (nur Spielerinnen)
-  name?: string      // Name (nur Spielerinnen)
-  shape?: Shape      // Form (nur Spielerinnen)
+  number?: string    // Rückennummer (leer = keine Nummer)
+  name?: string      // Name unter der Spielerin
+  shape?: Shape      // Darstellung der Spielerin
+  photo?: string     // Foto (klein, als Bilddaten)
+  // Linien / Pfeile / Zonen
+  points?: Pt[]      // Start- und Endpunkt (bei Freiform-Zonen viele Punkte)
+  ctrl?: Pt | null   // Biegepunkt einer Linie (null = gerade)
+  lineStyle?: LineStyle
+  zoneShape?: ZoneShape
+  opacity?: number   // Deckkraft der Zonenfläche
+  border?: 'solid' | 'dashed' | 'none'
 }
 
 export interface BoardDoc {
   view: ViewId
   orientation: Orientation   // Bildformat Quer/Hoch
-  direction: Direction       // Spielrichtung (wohin Team A angreift)
+  direction: Direction       // Spielrichtung
   look: LookId
-  globalSize: number // Größe aller Objekte zusammen
+  globalSize: number         // Größe aller Spielsteine und Materialien zusammen
   objects: BoardObject[]
 }
 
+// 16 Farben zur Auswahl (+ eigene Farbe über den Farbwähler)
 export const COLORS = [
-  '#D93A40', // Rot
-  '#5BB8F0', // Hellblau
-  '#F2C230', // Gelb
-  '#3DCB7A', // Grün
-  '#FF8A1F', // Orange
-  '#8B5CF6', // Lila
-  '#FFFFFF', // Weiß
-  '#1A1D21', // Schwarz
+  '#D93A40', '#E8577C', '#FF8A1F', '#F2C230',
+  '#3DCB7A', '#1F8F4E', '#5BB8F0', '#2F6FEB',
+  '#1E3A8A', '#8B5CF6', '#7C4A2D', '#9AA4B2',
+  '#FFFFFF', '#5C6470', '#1A1D21', '#00B3B3',
 ]
 
+function rgb(color: string): number[] {
+  const c = color.replace('#', '')
+  return [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16) || 0)
+}
 // Helle Farbe? Dann dunkle Schrift, sonst weiße Schrift.
 export function textOn(color: string): string {
-  const c = color.replace('#', '')
-  const r = parseInt(c.slice(0, 2), 16), g = parseInt(c.slice(2, 4), 16), b = parseInt(c.slice(4, 6), 16)
+  const [r, g, b] = rgb(color)
   return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? '#14171A' : '#FFFFFF'
 }
+// Etwas dunklere Variante derselben Farbe (für Ränder)
+export function darker(color: string, f = 0.32): string {
+  const [r, g, b] = rgb(color).map((v) => Math.round(v * (1 - f)))
+  return `rgb(${r},${g},${b})`
+}
 
-// Vorlagen für neue Objekte
-export type PlaceTool = 'teamA' | 'teamB' | 'keeper' | ObjKind
+// Werkzeuge zum Platzieren / Zeichnen
+export type PlaceTool = 'teamA' | 'teamB' | 'keeper' | Exclude<ObjKind, 'player' | 'line' | 'zone'>
+export type DrawTool = `line:${LineStyle}` | `zone:${ZoneShape}`
 
 export const DEFAULT_COLOR: Record<string, string> = {
   teamA: '#D93A40', teamB: '#5BB8F0', keeper: '#F2C230',
-  ball: '#FFFFFF', cone: '#FF8A1F', disc: '#F2C230', pole: '#D93A40',
-  dummy: '#F2C230', ring: '#3DCB7A', ladder: '#F2C230', goal: '#FFFFFF', minigoal: '#FFFFFF',
+  ball: '#FFFFFF', cone: '#FF8A1F', disc: '#F2C230', pole: '#F2C230', dummy: '#2F6FEB',
+  ring: '#3DCB7A', hurdle: '#FF8A1F', ladder: '#F2C230', goal: '#FFFFFF', minigoal: '#FFFFFF',
+  line: '#FFFFFF', zone: '#FFB020',
+}
+
+// Objekte, die man drehen kann
+export function isRotatable(o: BoardObject): boolean {
+  return ['dummy', 'goal', 'minigoal', 'ladder', 'hurdle'].includes(o.kind) || (o.kind === 'player' && o.shape === 'vision')
 }
 
 let counter = 0
@@ -65,15 +89,36 @@ export function newId(): string {
   return Date.now().toString(36) + '-' + counter.toString(36) + '-' + Math.random().toString(36).slice(2, 6)
 }
 
-export function makeObject(tool: PlaceTool, x: number, y: number, existing: BoardObject[]): BoardObject {
+export function makeObject(tool: PlaceTool, x: number, y: number): BoardObject {
   const color = DEFAULT_COLOR[tool]
   if (tool === 'teamA' || tool === 'teamB' || tool === 'keeper') {
-    // Nächste freie Nummer in dieser Farbe vorschlagen
-    const used = existing.filter((o) => o.kind === 'player' && o.color === color).map((o) => Number(o.number) || 0)
-    const next = tool === 'keeper' ? 1 : Math.max(0, ...used) + 1
-    return { id: newId(), kind: 'player', x, y, size: 1, rotation: 0, color, number: String(next), name: '', shape: 'circle' }
+    return { id: newId(), kind: 'player', x, y, size: 1, rotation: 0, color, number: '', name: '', shape: 'circle' }
   }
   return { id: newId(), kind: tool, x, y, size: 1, rotation: 0, color }
+}
+
+export function makeDrawing(tool: DrawTool, p: Pt): BoardObject {
+  const [type, variant] = tool.split(':')
+  if (type === 'line') {
+    return { id: newId(), kind: 'line', x: p.x, y: p.y, size: 1, rotation: 0, color: DEFAULT_COLOR.line, points: [p, p], ctrl: null, lineStyle: variant as LineStyle }
+  }
+  return { id: newId(), kind: 'zone', x: p.x, y: p.y, size: 1, rotation: 0, color: DEFAULT_COLOR.zone, points: [p, p], zoneShape: variant as ZoneShape, opacity: 0.25, border: 'dashed' }
+}
+
+// Ein Objekt verschieben (bei Linien/Zonen alle Punkte mit)
+export function moveObj(o: BoardObject, dx: number, dy: number): BoardObject {
+  return {
+    ...o, x: o.x + dx, y: o.y + dy,
+    points: o.points?.map((p) => ({ x: p.x + dx, y: p.y + dy })),
+    ctrl: o.ctrl ? { x: o.ctrl.x + dx, y: o.ctrl.y + dy } : o.ctrl,
+  }
+}
+
+// Mittelpunkt (für die Rahmen-Auswahl)
+export function centerOf(o: BoardObject): Pt {
+  if (!o.points?.length) return { x: o.x, y: o.y }
+  const n = o.points.length
+  return { x: o.points.reduce((s, p) => s + p.x, 0) / n, y: o.points.reduce((s, p) => s + p.y, 0) / n }
 }
 
 export const EMPTY_DOC: BoardDoc = {
