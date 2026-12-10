@@ -8,7 +8,8 @@
 // Bei einem Konflikt (auf zwei Geräten dasselbe geändert) gewinnt die neuere Änderung.
 
 import { supabase } from '../lib/supabase'
-import { db, type BoardRow, type FolderRow, type PlaybookRow, type PlayerRow, type RoleRow } from './db'
+import { db, type BoardRow, type FolderRow, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow } from './db'
+import { DEFAULT_KITS } from '../model'
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'error'
 type Listener = (s: SyncState) => void
@@ -49,20 +50,26 @@ async function syncOnce() {
       id: r.id, folder_id: r.folder_id, playbook_id: r.playbook_id, title: r.title, kind: r.kind,
       data: r.data, updated_at: r.updated_at, deleted: r.deleted,
     }))
+    await push('teams', await db.teams.where('dirty').equals(1).toArray(), (r: TeamRow) => ({
+      id: r.id, name: r.name, short_name: r.short_name, kits: r.kits, updated_at: r.updated_at, deleted: r.deleted,
+    }))
     await push('players', await db.players.where('dirty').equals(1).toArray(), (r: PlayerRow) => ({
-      id: r.id, name: r.name, number: r.number, position: r.position, photo: r.photo, sort: r.sort, updated_at: r.updated_at, deleted: r.deleted,
+      id: r.id, team_id: r.team_id, name: r.name, number: r.number, position: r.position, photo: r.photo, sort: r.sort, updated_at: r.updated_at, deleted: r.deleted,
     }))
     await push('playbooks', await db.playbooks.where('dirty').equals(1).toArray(), (r: PlaybookRow) => ({
-      id: r.id, name: r.name, formation: r.formation, updated_at: r.updated_at, deleted: r.deleted,
+      id: r.id, team_id: r.team_id, name: r.name, formation: r.formation, updated_at: r.updated_at, deleted: r.deleted,
     }))
     await push('roles', await db.roles.where('dirty').equals(1).toArray(), (r: RoleRow) => ({
       id: r.id, playbook_id: r.playbook_id, label: r.label, player_id: r.player_id, x: r.x, y: r.y, sort: r.sort, updated_at: r.updated_at, deleted: r.deleted,
     }))
+    await pull<TeamRow>(user, 'teams', (r) => ({
+      id: r.id, name: r.name, short_name: r.short_name, kits: { ...DEFAULT_KITS, ...(r.kits ?? {}) }, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
+    }))
     await pull<PlayerRow>(user, 'players', (r) => ({
-      id: r.id, name: r.name, number: r.number, position: r.position, photo: r.photo, sort: r.sort ?? 0, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
+      id: r.id, team_id: r.team_id ?? null, name: r.name, number: r.number, position: r.position, photo: r.photo, sort: r.sort ?? 0, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
     }))
     await pull<PlaybookRow>(user, 'playbooks', (r) => ({
-      id: r.id, name: r.name, formation: r.formation, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
+      id: r.id, team_id: r.team_id ?? null, name: r.name, formation: r.formation, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
     }))
     await pull<RoleRow>(user, 'roles', (r) => ({
       id: r.id, playbook_id: r.playbook_id, label: r.label, player_id: r.player_id, x: r.x, y: r.y, sort: r.sort ?? 0, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
@@ -85,7 +92,7 @@ async function syncOnce() {
 }
 
 // ---------- 1. Hochladen ----------
-type LocalTable = 'folders' | 'boards' | 'players' | 'playbooks' | 'roles'
+type LocalTable = 'folders' | 'boards' | 'players' | 'playbooks' | 'roles' | 'teams'
 const remoteName = (t: LocalTable) => (t === 'roles' ? 'playbook_roles' : t)
 
 async function push<R extends { id: string; updated_at: string }>(table: LocalTable, rows: R[], toRemote: (r: R) => object) {
@@ -130,7 +137,7 @@ async function pull<R extends { id: string; updated_at: string; dirty: 0 | 1 }>(
 
 // Nach dem Abmelden vergessen, wie weit abgeglichen wurde
 export function resetSyncMarks(user: string) {
-  for (const t of ['folders', 'boards', 'players', 'playbooks', 'roles']) localStorage.removeItem(pullKey(user, t))
+  for (const t of ['folders', 'boards', 'players', 'playbooks', 'roles', 'teams']) localStorage.removeItem(pullKey(user, t))
 }
 
 // ---------- Automatisch abgleichen ----------

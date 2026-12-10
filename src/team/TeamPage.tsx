@@ -4,14 +4,15 @@
 //    Wird hier eine Spielerin ausgetauscht, ändern sich alle verknüpften Grafiken.
 
 import { useMemo, useRef, useState } from 'react'
-import { db, savePlaybook, savePlayer, saveRole, type PlaybookRow, type PlayerRow, type RoleRow } from '../data/db'
+import { useEffect } from 'react'
+import { db, savePlaybook, savePlayer, saveRole, saveTeam, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow } from '../data/db'
 import { useLive } from '../data/useLive'
 import { scheduleSync } from '../data/sync'
 import { FORMATIONS, shortName } from '../data/roster'
 import { t, type Lang, type TextKey } from '../i18n'
 import { Pitch } from '../pitch/Pitch'
 import { BoardItem } from '../board/Objects'
-import type { BoardObject, Pt } from '../model'
+import { COLORS, DEFAULT_KITS, type BoardObject, type Kit, type KitId, type Pt } from '../model'
 
 interface Props { lang: Lang; onBack: () => void; syncBadge: React.ReactNode }
 
@@ -31,10 +32,39 @@ function shrink(file: File): Promise<string> {
 
 export function TeamPage({ lang, onBack, syncBadge }: Props) {
   const T = (k: TextKey, v?: Record<string, string | number>) => t(k, lang, v)
-  const [tab, setTab] = useState<'roster' | 'playbooks'>(() => (localStorage.getItem('taktiktafel.teamtab') as 'roster') || 'roster')
-  const pickTab = (x: 'roster' | 'playbooks') => { setTab(x); try { localStorage.setItem('taktiktafel.teamtab', x) } catch { /* egal */ } }
+  type Tab = 'team' | 'roster' | 'playbooks'
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('taktiktafel.teamtab') as Tab) || 'roster')
+  const pickTab = (x: Tab) => { setTab(x); try { localStorage.setItem('taktiktafel.teamtab', x) } catch { /* egal */ } }
+
+  const teams = useLive(() => db.teams.toArray().then((a) => a.filter((x) => !x.deleted).sort((a, b) => a.name.localeCompare(b.name))), [], null as TeamRow[] | null)
+  const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem('taktiktafel.team'))
+  const team = teams?.find((x) => x.id === activeId) ?? teams?.[0] ?? null
+  const pickTeam = (id: string) => { setActiveId(id); try { localStorage.setItem('taktiktafel.team', id) } catch { /* egal */ } }
+
+  // Beim ersten Mal automatisch eine Mannschaft anlegen und vorhandene Spielerinnen/Playbooks zuordnen
+  useEffect(() => {
+    if (!teams) return
+    ;(async () => {
+      let first = teams[0]
+      if (!first) { first = await saveTeam({ name: T('team.defaultName') }); pickTeam(first.id); changed() }
+      const loosePlayers = (await db.players.toArray()).filter((p) => !p.team_id)
+      for (const p of loosePlayers) await savePlayer({ ...p, team_id: first.id })
+      const looseBooks = (await db.playbooks.toArray()).filter((b) => !b.team_id)
+      for (const b of looseBooks) await savePlaybook({ ...b, team_id: first.id })
+      if (loosePlayers.length || looseBooks.length) changed()
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teams?.length])
+
+  const allPlayers = useLive(() => db.players.toArray().then((a) => a.filter((p) => !p.deleted).sort((a, b) => a.sort - b.sort || a.updated_at.localeCompare(b.updated_at))), [], [] as PlayerRow[])
   // feste Reihenfolge (wie angelegt), damit beim Tippen nichts umspringt
-  const players = useLive(() => db.players.toArray().then((a) => a.filter((p) => !p.deleted).sort((a, b) => a.sort - b.sort || a.updated_at.localeCompare(b.updated_at))), [], [] as PlayerRow[])
+  const players = allPlayers.filter((p) => p.team_id === team?.id)
+
+  const newTeam = async () => {
+    const name = window.prompt(T('team.teamName'))?.trim()
+    if (!name) return
+    const x = await saveTeam({ name }); changed(); pickTeam(x.id); pickTab('team')
+  }
 
   return (
     <div className="team">
@@ -43,13 +73,23 @@ export function TeamPage({ lang, onBack, syncBadge }: Props) {
           <svg width="16" height="16" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M9 2L4 7l5 5" /></svg>
           {T('nav.library')}
         </button>
-        <div className="tabs inline">
+        {teams && teams.length > 0 && (
+          <select className="team-select" value={team?.id ?? ''} onChange={(e) => (e.target.value === '__new' ? newTeam() : pickTeam(e.target.value))}>
+            {teams.map((x) => <option key={x.id} value={x.id}>{x.name || T('team.defaultName')}</option>)}
+            <option value="__new">+ {T('team.newTeam')}</option>
+          </select>
+        )}
+        <div className="tabs inline three">
+          <button className={tab === 'team' ? 'on' : ''} onClick={() => pickTab('team')}>{T('team.team')}</button>
           <button className={tab === 'roster' ? 'on' : ''} onClick={() => pickTab('roster')}>{T('team.roster')}</button>
           <button className={tab === 'playbooks' ? 'on' : ''} onClick={() => pickTab('playbooks')}>{T('team.playbooks')}</button>
         </div>
         <div className="topbar-actions">{syncBadge}</div>
       </header>
-      {tab === 'roster' ? <RosterTab T={T} players={players} /> : <PlaybooksTab T={T} players={players} />}
+      {!team ? <div className="splash" />
+        : tab === 'team' ? <TeamTab T={T} team={team} onNew={newTeam} onDeleted={() => setActiveId(null)} />
+        : tab === 'roster' ? <RosterTab T={T} players={players} team={team} />
+        : <PlaybooksTab T={T} players={players} team={team} />}
     </div>
   )
 }
@@ -60,19 +100,20 @@ const changed = () => scheduleSync(800)
 // ---------------------------------------------------------------------------
 // Kader
 // ---------------------------------------------------------------------------
-function RosterTab({ T, players }: { T: TT; players: PlayerRow[] }) {
+function RosterTab({ T, players, team }: { T: TT; players: PlayerRow[]; team: TeamRow }) {
   const photoFor = useRef<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const add = async () => {
-    await savePlayer({ name: '', number: null, sort: Date.now() }); changed()
+    await savePlayer({ team_id: team.id, name: '', number: null, sort: Date.now() }); changed()
     setTimeout(() => (document.querySelector('.roster-row:last-child .num-in') as HTMLInputElement | null)?.focus(), 80)
   }
-  const set = async (p: PlayerRow, patch: Partial<PlayerRow>) => { await savePlayer({ ...p, ...patch }); changed() }
+  // nur die geänderten Felder speichern (nie eine veraltete Kopie der ganzen Zeile)
+  const set = async (p: PlayerRow, patch: Partial<PlayerRow>) => { await savePlayer({ id: p.id, ...patch }); changed() }
 
   return (
     <div className="roster">
       <div className="roster-head">
-        <h1>{T('team.roster')}</h1>
+        <h1>{T('team.roster')} · {team.name}</h1>
         <button className="primary" onClick={add}>+ {T('team.addPlayer')}</button>
       </div>
       {players.length === 0 && <p className="hint">{T('team.emptyRoster')}</p>}
@@ -107,8 +148,9 @@ function RosterTab({ T, players }: { T: TT; players: PlayerRow[] }) {
 // ---------------------------------------------------------------------------
 // Playbooks
 // ---------------------------------------------------------------------------
-function PlaybooksTab({ T, players }: { T: TT; players: PlayerRow[] }) {
-  const books = useLive(() => db.playbooks.toArray().then((a) => a.filter((b) => !b.deleted).sort((a, b) => a.name.localeCompare(b.name))), [], [] as PlaybookRow[])
+function PlaybooksTab({ T, players, team }: { T: TT; players: PlayerRow[]; team: TeamRow }) {
+  const allBooks = useLive(() => db.playbooks.toArray().then((a) => a.filter((b) => !b.deleted).sort((a, b) => a.name.localeCompare(b.name))), [], [] as PlaybookRow[])
+  const books = allBooks.filter((b) => b.team_id === team.id)
   const allRoles = useLive(() => db.roles.toArray().then((a) => a.filter((r) => !r.deleted)), [], [] as RoleRow[])
   const boards = useLive(() => db.boards.toArray().then((a) => a.filter((b) => !b.deleted)), [], [] as { data: { playbookId?: string } }[])
   const [active, setActive] = useState<string | null>(() => localStorage.getItem('taktiktafel.playbook'))
@@ -125,7 +167,7 @@ function PlaybooksTab({ T, players }: { T: TT; players: PlayerRow[] }) {
     const name = window.prompt(T('team.bookName'))?.trim()
     if (!name) return
     const formation = '4-3-3'
-    const b = await savePlaybook({ name, formation })
+    const b = await savePlaybook({ team_id: team.id, name, formation })
     let i = 0
     for (const [label, x, y] of FORMATIONS[formation]) await saveRole({ playbook_id: b.id, label, x, y, sort: i++ })
     changed(); pick(b.id)
@@ -135,18 +177,18 @@ function PlaybooksTab({ T, players }: { T: TT; players: PlayerRow[] }) {
     const spots = FORMATIONS[f]
     for (let i = 0; i < spots.length; i++) {
       const [label, x, y] = spots[i]
-      if (roles[i]) await saveRole({ ...roles[i], label, x, y, sort: i })
+      if (roles[i]) await saveRole({ id: roles[i].id, label, x, y, sort: i })
       else await saveRole({ playbook_id: book.id, label, x, y, sort: i })
     }
-    await savePlaybook({ ...book, formation: f })
+    await savePlaybook({ id: book.id, formation: f })
     changed()
   }
   const assign = async (playerId: string | null) => {
     if (!role) return
     // Ist die Spielerin schon auf einer anderen Rolle? Dann tauschen die beiden.
     const other = playerId ? roles.find((r) => r.player_id === playerId && r.id !== role.id) : undefined
-    if (other) await saveRole({ ...other, player_id: role.player_id })
-    await saveRole({ ...role, player_id: playerId })
+    if (other) await saveRole({ id: other.id, player_id: role.player_id })
+    await saveRole({ id: role.id, player_id: playerId })
     changed()
   }
 
@@ -165,7 +207,7 @@ function PlaybooksTab({ T, players }: { T: TT; players: PlayerRow[] }) {
     const pos = livePos[r.id] ?? { x: r.x, y: r.y }
     return {
       id: r.id, kind: 'player', x: pos.x, y: pos.y, size: 1.25, rotation: 0,
-      color: r.label.startsWith('TW') ? '#F2C230' : '#D93A40', shape: 'circle',
+      ...kitColors(team.kits.home, r.label), shape: 'circle',
       number: p?.number != null ? String(p.number) : '', name: p ? shortName(p.name) : r.label,
     }
   })
@@ -173,7 +215,7 @@ function PlaybooksTab({ T, players }: { T: TT; players: PlayerRow[] }) {
   if (!book) {
     return (
       <div className="roster">
-        <div className="roster-head"><h1>{T('team.playbooks')}</h1><button className="primary" onClick={createBook}>+ {T('team.newBook')}</button></div>
+        <div className="roster-head"><h1>{T('team.playbooks')} · {team.name}</h1><button className="primary" onClick={createBook}>+ {T('team.newBook')}</button></div>
         <p className="hint">{T('team.emptyBooks')}</p>
       </div>
     )
@@ -190,8 +232,8 @@ function PlaybooksTab({ T, players }: { T: TT; players: PlayerRow[] }) {
         ))}
         <button className="folder-add" onClick={createBook}>+ {T('team.newBook')}</button>
         <div className="books-tools">
-          <button className="link" onClick={async () => { const n = window.prompt(T('lib.newName'), book.name)?.trim(); if (n) { await savePlaybook({ ...book, name: n }); changed() } }}>{T('lib.rename')}</button>
-          <button className="link danger" onClick={async () => { if (window.confirm(T('lib.confirmDelete', { name: book.name }))) { await savePlaybook({ ...book, deleted: true }); changed(); setActive(null) } }}>{T('action.delete')}</button>
+          <button className="link" onClick={async () => { const n = window.prompt(T('lib.newName'), book.name)?.trim(); if (n) { await savePlaybook({ id: book.id, name: n }); changed() } }}>{T('lib.rename')}</button>
+          <button className="link danger" onClick={async () => { if (window.confirm(T('lib.confirmDelete', { name: book.name }))) { await savePlaybook({ id: book.id, deleted: true }); changed(); setActive(null) } }}>{T('action.delete')}</button>
         </div>
       </aside>
 
@@ -216,7 +258,7 @@ function PlaybooksTab({ T, players }: { T: TT; players: PlayerRow[] }) {
               },
               onPointerUp: async () => {
                 const d = drag.current; drag.current = null
-                if (d?.moved && livePos[d.id]) { const r = roles.find((x) => x.id === d.id)!; await saveRole({ ...r, ...livePos[d.id] }); changed() }
+                if (d?.moved && livePos[d.id]) { await saveRole({ id: d.id, ...livePos[d.id] }); changed() }
                 setLivePos({})
               },
               onPointerDown: () => setSelRole(null),
@@ -238,7 +280,7 @@ function PlaybooksTab({ T, players }: { T: TT; players: PlayerRow[] }) {
         {role ? (
           <>
             <label className="field">{T('team.roleName')}
-              <input key={role.id + role.label} defaultValue={role.label} onBlur={async (e) => { if (e.target.value.trim() && e.target.value !== role.label) { await saveRole({ ...role, label: e.target.value.trim() }); changed() } }} />
+              <input key={role.id + role.label} defaultValue={role.label} onBlur={async (e) => { if (e.target.value.trim() && e.target.value !== role.label) { await saveRole({ id: role.id, label: e.target.value.trim() }); changed() } }} />
             </label>
             <div className="login-msg">{T('team.affects', { name: book.name, n: used })}</div>
             <div className="field-label">{T('team.pickPlayer')}</div>
@@ -256,12 +298,84 @@ function PlaybooksTab({ T, players }: { T: TT; players: PlayerRow[] }) {
               })}
               {players.length === 0 && <p className="hint">{T('team.emptyRoster')}</p>}
             </div>
-            <button className="link danger" onClick={async () => { await saveRole({ ...role, deleted: true }); setSelRole(null); changed() }}>{T('team.deleteRole')}</button>
+            <button className="link danger" onClick={async () => { await saveRole({ id: role.id, deleted: true }); setSelRole(null); changed() }}>{T('team.deleteRole')}</button>
           </>
         ) : (
           <p className="hint">{T('team.pickRole')}</p>
         )}
       </aside>
     </div>
+  )
+}
+
+export function kitColors(kit: Kit, roleLabel: string): { color: string; numColor: string } {
+  const gk = /^(TW|GK|G)\b/i.test(roleLabel.trim())
+  return gk ? { color: kit.keeper, numColor: kit.keeperNumber } : { color: kit.shirt, numColor: kit.number }
+}
+
+// ---------------------------------------------------------------------------
+// Mannschaft: Name und Trikotfarben
+// ---------------------------------------------------------------------------
+function TeamTab({ T, team, onNew, onDeleted }: { T: TT; team: TeamRow; onNew: () => void; onDeleted: () => void }) {
+  const set = async (patch: Partial<TeamRow>) => { await saveTeam({ id: team.id, ...patch }); changed() }
+  const setKit = (id: KitId, patch: Partial<Kit>) => set({ kits: { ...DEFAULT_KITS, ...team.kits, [id]: { ...DEFAULT_KITS[id], ...team.kits[id], ...patch } } })
+  const kits: KitId[] = ['home', 'away', 'third']
+  return (
+    <div className="roster">
+      <div className="roster-head">
+        <h1>{T('team.team')}</h1>
+        <button className="chip" onClick={onNew}>+ {T('team.newTeam')}</button>
+      </div>
+      <div className="team-form">
+        <label className="field">{T('team.teamName')}
+          <input key={team.id + team.name} defaultValue={team.name} onBlur={(e) => { if (e.target.value.trim() !== team.name) set({ name: e.target.value.trim() }) }} />
+        </label>
+        <label className="field">{T('team.shortName')}
+          <input key={team.id + (team.short_name ?? '')} defaultValue={team.short_name ?? ''} maxLength={6} placeholder="z. B. LUX" onBlur={(e) => set({ short_name: e.target.value.trim() || null })} />
+        </label>
+      </div>
+      <h2 className="sub">{T('team.kits')}</h2>
+      <p className="hint">{T('team.kitsHint')}</p>
+      <div className="kits">
+        {kits.map((id) => {
+          const kit = { ...DEFAULT_KITS[id], ...team.kits?.[id] }
+          return (
+            <div key={id} className="kit-card">
+              <div className="kit-title">{T(`kit.${id}`)}</div>
+              <div className="kit-preview">
+                <KitShirt shirt={kit.shirt} number={kit.number} n="8" />
+                <KitShirt shirt={kit.keeper} number={kit.keeperNumber} n="1" />
+              </div>
+              <ColorRow label={T('kit.shirt')} value={kit.shirt} onPick={(c) => setKit(id, { shirt: c })} />
+              <ColorRow label={T('kit.number')} value={kit.number} onPick={(c) => setKit(id, { number: c })} />
+              <ColorRow label={T('kit.keeper')} value={kit.keeper} onPick={(c) => setKit(id, { keeper: c })} />
+              <ColorRow label={T('kit.keeperNumber')} value={kit.keeperNumber} onPick={(c) => setKit(id, { keeperNumber: c })} />
+            </div>
+          )
+        })}
+      </div>
+      <button className="link danger" onClick={async () => { if (window.confirm(T('lib.confirmDelete', { name: team.name }))) { await set({ deleted: true }); onDeleted() } }}>{T('team.deleteTeam')}</button>
+    </div>
+  )
+}
+
+function ColorRow({ label, value, onPick }: { label: string; value: string; onPick: (c: string) => void }) {
+  return (
+    <div className="color-row">
+      <span>{label}</span>
+      <div className="mini-swatches">
+        {COLORS.map((c) => <button key={c} aria-label={c} className={'mini' + (c.toUpperCase() === value.toUpperCase() ? ' on' : '')} style={{ background: c }} onClick={() => onPick(c)} />)}
+        <input type="color" value={value} onChange={(e) => onPick(e.target.value)} aria-label={label} />
+      </div>
+    </div>
+  )
+}
+
+function KitShirt({ shirt, number, n }: { shirt: string; number: string; n: string }) {
+  return (
+    <svg width="64" height="64" viewBox="-1.7 -1.6 3.4 3.3" aria-hidden="true">
+      <path d="M-0.55 -1.32 L-1.45 -0.9 L-1.1 -0.05 L-0.78 -0.2 L-0.78 1.3 Q0 1.42 0.78 1.3 L0.78 -0.2 L1.1 -0.05 L1.45 -0.9 L0.55 -1.32 Q0 -0.95 -0.55 -1.32 Z" fill={shirt} stroke="rgba(0,0,0,0.35)" strokeWidth={0.06} />
+      <text y={0.2} textAnchor="middle" dominantBaseline="central" fontSize={1.1} fontWeight={700} fill={number} fontFamily="Inter, system-ui, sans-serif">{n}</text>
+    </svg>
   )
 }

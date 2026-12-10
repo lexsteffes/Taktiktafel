@@ -202,6 +202,22 @@ const texts = {
   'link.lineup': { de: 'Aufstellung einfügen', fr: 'Insérer la composition', en: 'Insert line-up' },
   'link.showName': { de: 'Name anzeigen', fr: 'Afficher le nom', en: 'Show name' },
   'link.linkedTo': { de: 'Verknüpft: Name und Nummer kommen aus dem Kader.', fr: 'Liée : nom et numéro viennent de l’effectif.', en: 'Linked: name and number come from the squad.' },
+  'team.team': { de: 'Mannschaft', fr: 'Équipe', en: 'Team' },
+  'team.defaultName': { de: 'Meine Mannschaft', fr: 'Mon équipe', en: 'My team' },
+  'team.newTeam': { de: 'Neue Mannschaft', fr: 'Nouvelle équipe', en: 'New team' },
+  'team.teamName': { de: 'Name der Mannschaft / des Vereins', fr: 'Nom de l’équipe / du club', en: 'Team / club name' },
+  'team.shortName': { de: 'Kürzel', fr: 'Abréviation', en: 'Short name' },
+  'team.kits': { de: 'Trikotfarben', fr: 'Couleurs des maillots', en: 'Kit colours' },
+  'team.kitsHint': { de: 'In einer Grafik mit Playbook wählst du im Reiter „Feld“, welcher Trikotsatz verwendet wird. Alle verknüpften Spielerinnen bekommen dann automatisch diese Farben.', fr: 'Dans un schéma avec playbook, choisissez le jeu de maillots dans l’onglet « Terrain ». Les joueuses liées prennent ces couleurs.', en: 'In a graphic with a playbook, pick the kit in the “Pitch” tab. Linked players get these colours.' },
+  'team.deleteTeam': { de: 'Mannschaft löschen', fr: 'Supprimer l’équipe', en: 'Delete team' },
+  'kit.home': { de: 'Heim', fr: 'Domicile', en: 'Home' },
+  'kit.away': { de: 'Auswärts', fr: 'Extérieur', en: 'Away' },
+  'kit.third': { de: 'Ausweich', fr: 'Troisième', en: 'Third' },
+  'kit.shirt': { de: 'Trikot', fr: 'Maillot', en: 'Shirt' },
+  'kit.number': { de: 'Nummer', fr: 'Numéro', en: 'Number' },
+  'kit.keeper': { de: 'Torhüterin', fr: 'Gardienne', en: 'Keeper' },
+  'kit.keeperNumber': { de: 'Nummer TW', fr: 'Numéro gardienne', en: 'Keeper number' },
+  'kit.choose': { de: 'Trikotsatz', fr: 'Jeu de maillots', en: 'Kit' },
 } as const
 
 export type TextKey = keyof typeof texts

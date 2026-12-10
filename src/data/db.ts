@@ -3,7 +3,7 @@
 // "dirty = 1" heißt: diese Zeile wurde hier geändert und muss noch in die Cloud.
 
 import Dexie, { type Table } from 'dexie'
-import type { BoardDoc } from '../model'
+import { DEFAULT_KITS, type BoardDoc, type Kits } from '../model'
 
 export interface FolderRow {
   id: string
@@ -26,9 +26,21 @@ export interface BoardRow {
   dirty: 0 | 1
 }
 
+// Mannschaft (z. B. "U19 FLF") mit Trikotfarben
+export interface TeamRow {
+  id: string
+  name: string
+  short_name: string | null
+  kits: Kits
+  updated_at: string
+  deleted: boolean
+  dirty: 0 | 1
+}
+
 // Kader: eine Spielerin
 export interface PlayerRow {
   id: string
+  team_id: string | null
   name: string
   number: number | null
   position: string | null
@@ -42,6 +54,7 @@ export interface PlayerRow {
 // Playbook (z. B. "U19 Stammelf")
 export interface PlaybookRow {
   id: string
+  team_id: string | null
   name: string
   formation: string | null
   updated_at: string
@@ -69,6 +82,7 @@ class LocalDb extends Dexie {
   players!: Table<PlayerRow, string>
   playbooks!: Table<PlaybookRow, string>
   roles!: Table<RoleRow, string>
+  teams!: Table<TeamRow, string>
   constructor() {
     super('taktiktafel')
     this.version(1).stores({
@@ -82,6 +96,15 @@ class LocalDb extends Dexie {
       players: 'id, dirty, updated_at',
       playbooks: 'id, dirty, updated_at',
       roles: 'id, playbook_id, dirty, updated_at',
+    })
+    // Version 3: Mannschaften
+    this.version(3).stores({
+      folders: 'id, dirty, updated_at',
+      boards: 'id, folder_id, dirty, updated_at',
+      players: 'id, team_id, dirty, updated_at',
+      playbooks: 'id, team_id, dirty, updated_at',
+      roles: 'id, playbook_id, dirty, updated_at',
+      teams: 'id, dirty, updated_at',
     })
   }
 }
@@ -114,31 +137,34 @@ export async function updateBoard(id: string, patch: Partial<BoardRow>) {
   await db.boards.update(id, { ...patch, updated_at: now(), dirty: 1 })
 }
 
-// ---------- Kader / Playbooks / Rollen ----------
+// ---------- Kader / Playbooks / Rollen / Mannschaften ----------
+// Speichern läuft in einer "Transaktion": Lesen und Schreiben passieren am Stück.
+// So können sich zwei schnell hintereinander gespeicherte Felder nicht gegenseitig
+// überschreiben (z. B. Name und Position einer Spielerin).
 const uuid = () => crypto.randomUUID()
-export async function savePlayer(p: Partial<PlayerRow> & { id?: string }): Promise<PlayerRow> {
-  const cur = p.id ? await db.players.get(p.id) : undefined
-  const row: PlayerRow = {
-    id: p.id ?? uuid(), name: '', number: null, position: null, photo: null, sort: (await db.players.count()),
-    deleted: false, ...cur, ...p, updated_at: now(), dirty: 1,
-  } as PlayerRow
-  await db.players.put(row)
-  return row
+async function upsert<R extends { id: string }>(table: Table<R, string>, patch: Partial<R> & { id?: string }, defaults: () => Promise<R> | R): Promise<R> {
+  return db.transaction('rw', table, async () => {
+    const cur = patch.id ? await table.get(patch.id) : undefined
+    const base = cur ?? { ...(await defaults()), id: patch.id ?? uuid() }
+    const row = { ...base, ...patch, updated_at: now(), dirty: 1 } as R
+    await table.put(row)
+    return row
+  })
 }
-export async function savePlaybook(p: Partial<PlaybookRow> & { id?: string }): Promise<PlaybookRow> {
-  const cur = p.id ? await db.playbooks.get(p.id) : undefined
-  const row: PlaybookRow = { id: p.id ?? uuid(), name: '', formation: null, deleted: false, ...cur, ...p, updated_at: now(), dirty: 1 } as PlaybookRow
-  await db.playbooks.put(row)
-  return row
+export function savePlayer(p: Partial<PlayerRow> & { id?: string }) {
+  return upsert(db.players, p, async () => ({ id: '', team_id: null, name: '', number: null, position: null, photo: null, sort: await db.players.count(), deleted: false, updated_at: now(), dirty: 1 as const }))
 }
-export async function saveRole(r: Partial<RoleRow> & { id?: string }): Promise<RoleRow> {
-  const cur = r.id ? await db.roles.get(r.id) : undefined
-  const row: RoleRow = { id: r.id ?? uuid(), playbook_id: '', label: '', player_id: null, x: 0, y: 0, sort: 0, deleted: false, ...cur, ...r, updated_at: now(), dirty: 1 } as RoleRow
-  await db.roles.put(row)
-  return row
+export function savePlaybook(p: Partial<PlaybookRow> & { id?: string }) {
+  return upsert(db.playbooks, p, () => ({ id: '', team_id: null, name: '', formation: null, deleted: false, updated_at: now(), dirty: 1 as const }))
+}
+export function saveRole(r: Partial<RoleRow> & { id?: string }) {
+  return upsert(db.roles, r, () => ({ id: '', playbook_id: '', label: '', player_id: null, x: 0, y: 0, sort: 0, deleted: false, updated_at: now(), dirty: 1 as const }))
+}
+export function saveTeam(t: Partial<TeamRow> & { id?: string }) {
+  return upsert(db.teams, t, () => ({ id: '', name: '', short_name: null, kits: structuredClone(DEFAULT_KITS), deleted: false, updated_at: now(), dirty: 1 as const }))
 }
 
 // Beim Abmelden: alles Lokale löschen, damit die nächste Person nichts sieht
 export async function clearLocal() {
-  await Promise.all([db.folders.clear(), db.boards.clear(), db.players.clear(), db.playbooks.clear(), db.roles.clear()])
+  await Promise.all([db.folders.clear(), db.boards.clear(), db.players.clear(), db.playbooks.clear(), db.roles.clear(), db.teams.clear()])
 }

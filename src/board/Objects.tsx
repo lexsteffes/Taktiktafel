@@ -132,13 +132,13 @@ function Shape({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
 
 function Player({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
   const c = obj.color
-  const fg = textOn(c)
+  const fg = obj.numColor ?? textOn(c)
   const ring = c.toUpperCase() === '#FFFFFF' ? '#2A2F36' : '#FFFFFF'
   const shape = obj.shape ?? 'circle'
   const clipId = `ph-${obj.id}`
   const num = obj.number?.trim()
   const name = obj.name?.trim()
-  const labelY = shape === 'shirt' ? 1.9 : 1.95
+  const labelY = shape === 'shirt' ? 1.75 : 1.8
 
   return (
     <g>
@@ -188,8 +188,8 @@ function Player({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
           </g>
         )}
         {name && (
-          <text y={labelY} textAnchor="middle" dominantBaseline="hanging" fill="#fff" fontSize={0.82} fontWeight={700}
-            fontFamily="Inter, system-ui, sans-serif" stroke="rgba(0,0,0,0.55)" strokeWidth={0.22} paintOrder="stroke" letterSpacing={0.02}>
+          <text y={labelY} textAnchor="middle" dominantBaseline="hanging" fill="#fff" fontSize={1.15} fontWeight={700}
+            fontFamily="Inter, system-ui, sans-serif" stroke="rgba(0,0,0,0.6)" strokeWidth={0.28} paintOrder="stroke" letterSpacing={0.02}>
             {name.toUpperCase()}
           </text>
         )}

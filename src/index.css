@@ -347,3 +347,19 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
   .books-list, .books-side { width: auto; border: 0; }
   .books-frame { min-height: 420px; }
 }
+
+/* Mannschaft */
+.team-select { height: 40px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); padding: 0 10px; font-weight: 600; font-size: 14px; max-width: 220px; }
+.tabs.inline.three { width: 360px; grid-template-columns: 1fr 1fr 1fr; }
+.team-form { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; max-width: 640px; }
+.sub { font-size: 18px; margin: 26px 0 4px; }
+.kits { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin: 14px 0 24px; }
+.kit-card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.kit-title { font-weight: 700; }
+.kit-preview { display: flex; gap: 10px; justify-content: center; background: #3D7A28; border-radius: 10px; padding: 8px; }
+.color-row { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+.mini-swatches { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.mini { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); padding: 0; }
+.mini.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mini-swatches input[type='color'] { width: 30px; height: 24px; border: 1px solid var(--border); border-radius: 6px; padding: 0; background: none; }
+@media (max-width: 900px) { .tabs.inline.three { width: auto; } .team-form { grid-template-columns: 1fr; } }

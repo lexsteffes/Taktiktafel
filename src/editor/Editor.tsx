@@ -7,7 +7,9 @@ import type { ViewId } from '../pitch/geometry'
 import { t, type Lang, type TextKey } from '../i18n'
 import { BoardItem, type HandleKind } from '../board/Objects'
 import { useHistory } from '../board/useHistory'
-import { db, type PlaybookRow, type PlayerRow, type RoleRow } from '../data/db'
+import { DEFAULT_KITS, type KitId } from '../model'
+import { db, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow } from '../data/db'
+import { kitColors } from '../team/TeamPage'
 import { useLive } from '../data/useLive'
 import { makeRoster, resolve } from '../data/roster'
 import { addStep, applyEdit, deleteStep, frameAt, resetToFirst, setStepDur, setVisibility, totalDuration, viewObjects, type VisMode } from '../anim/timeline'
@@ -80,6 +82,14 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const allRoles = useLive(() => db.roles.toArray().then((a) => a.filter((r) => !r.deleted).sort((a, b) => a.sort - b.sort)), [], [] as RoleRow[])
   const books = useLive(() => db.playbooks.toArray().then((a) => a.filter((b) => !b.deleted)), [], [] as PlaybookRow[])
   const roster = useMemo(() => makeRoster(squad, allRoles), [squad, allRoles])
+  const teams = useLive(() => db.teams.toArray(), [], [] as TeamRow[])
+  // Trikotsatz der Mannschaft, zu der das Playbook dieser Grafik gehört
+  const kitFor = (d: BoardDoc) => {
+    const book = books.find((b) => b.id === d.playbookId)
+    const team = teams.find((x) => x.id === book?.team_id)
+    const id: KitId = d.kit ?? 'home'
+    return { ...DEFAULT_KITS[id], ...(team?.kits?.[id] ?? {}) }
+  }
   const rf = (o: BoardObject) => resolve(o, roster)
   // Kurzer Hinweis (verschwindet nach 2,5 s, damit er nichts auf dem Feld verdeckt)
   const [toast, setToast] = useState<string | null>(null)
@@ -438,13 +448,23 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     if (!doc.playbookId) return
     const rs = allRoles.filter((r) => r.playbook_id === doc.playbookId)
     const existing = new Set(objsOf(latest.current).map((o) => o.roleId).filter(Boolean))
+    const kit = kitFor(latest.current)
     const created = rs.filter((r) => !existing.has(r.id)).map((r) => ({
-      ...makeObject(r.label.startsWith('TW') ? 'keeper' : 'teamA', r.x, r.y, lastSize.player ?? 1, colorOf(r.label.startsWith('TW') ? 'keeper' : 'teamA')),
+      ...makeObject(r.label.startsWith('TW') ? 'keeper' : 'teamA', r.x, r.y, lastSize.player ?? 1),
+      ...kitColors(kit, r.label),
       roleId: r.id, number: '#', name: '#',
     }))
     if (!created.length) return
     commit(replaceObjects([...objsOf(latest.current), ...created]))
     setSelected(created.map((c) => c.id))
+  }
+
+  // Trikotsatz wechseln: alle verknüpften Rollen bekommen die Farben dieses Satzes
+  const chooseKit = (id: KitId) => {
+    const d = { ...latest.current, kit: id }
+    const kit = kitFor(d)
+    const roleLabel = (o: BoardObject) => allRoles.find((r) => r.id === o.roleId)?.label ?? ''
+    commit({ ...d, objects: d.objects.map((o) => (o.kind === 'player' && o.roleId ? { ...o, ...kitColors(kit, roleLabel(o)) } : o)) })
   }
 
   const toggleNumbers = (on: boolean) => {
@@ -920,7 +940,17 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                     {books.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 </label>
-                {doc.playbookId && <button className="chip full" onClick={insertLineup}>{T('link.lineup')}</button>}
+                {doc.playbookId && (
+                  <>
+                    <div className="field-label" style={{ marginTop: 10 }}>{T('kit.choose')}</div>
+                    <div className="segmented three">
+                      {(['home', 'away', 'third'] as KitId[]).map((k) => (
+                        <button key={k} className={(doc.kit ?? 'home') === k ? 'on' : ''} onClick={() => chooseKit(k)}>{T(`kit.${k}`)}</button>
+                      ))}
+                    </div>
+                    <button className="chip full" onClick={insertLineup}>{T('link.lineup')}</button>
+                  </>
+                )}
               </Field>
               <Field label={T('label.look')}>
                 <div className="grid2">

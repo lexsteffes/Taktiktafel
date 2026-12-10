@@ -24,6 +24,7 @@ export interface BoardObject {
   rotation: number   // Drehung in Grad
   color: string
   number?: string    // Rückennummer (leer = keine Nummer)
+  numColor?: string  // Farbe der Nummer (aus dem Trikotsatz der Mannschaft)
   name?: string      // Name unter der Spielerin
   shape?: Shape      // Darstellung der Spielerin
   photo?: string     // Foto (klein, als Bilddaten)
@@ -43,6 +44,16 @@ export interface BoardObject {
   fade?: number      // nur beim Anzeigen: Deckkraft beim Ein-/Ausblenden
 }
 
+// Trikotsätze einer Mannschaft
+export type KitId = 'home' | 'away' | 'third'
+export interface Kit { shirt: string; number: string; keeper: string; keeperNumber: string }
+export type Kits = Record<KitId, Kit>
+export const DEFAULT_KITS: Kits = {
+  home: { shirt: '#D93A40', number: '#FFFFFF', keeper: '#F2C230', keeperNumber: '#14171A' },
+  away: { shirt: '#FFFFFF', number: '#D93A40', keeper: '#3DCB7A', keeperNumber: '#14171A' },
+  third: { shirt: '#5BB8F0', number: '#FFFFFF', keeper: '#1A1D21', keeperNumber: '#FFFFFF' },
+}
+
 export interface BoardDoc {
   view: ViewId
   orientation: Orientation   // Bildformat Quer/Hoch
@@ -51,6 +62,7 @@ export interface BoardDoc {
   globalSize: number         // Größe aller Spielsteine und Materialien zusammen
   objects: BoardObject[]
   playbookId?: string        // zugeordnetes Playbook (für verknüpfte Rollen)
+  kit?: KitId                // welcher Trikotsatz der Mannschaft verwendet wird
   steps?: Step[]             // Animation: Positionen je Schritt (leer = normale Grafik)
   loop?: boolean             // Animation endlos wiederholen
   speed?: number             // Abspieltempo (1 = normal)
