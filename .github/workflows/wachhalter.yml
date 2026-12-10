@@ -1,7 +1,6 @@
 # Wachhalter: Supabase pausiert kostenlose Projekte nach 7 Tagen ohne Aktivität.
 # Dieser Ablauf fragt alle 3 Tage kurz bei der Datenbank an, damit das nicht passiert.
-# Er nutzt nur den öffentlichen Schlüssel und liest nichts Privates (die Sicherheitsregeln
-# geben ohne Anmeldung ohnehin keine Daten heraus).
+# Er nutzt nur den öffentlichen Schlüssel und liest nichts Privates.
 name: Supabase wach halten
 
 on:
@@ -17,8 +16,11 @@ jobs:
       - name: Bei der Datenbank anklopfen
         run: |
           set -a; . ./.env; set +a
-          code=$(curl -s -o /dev/null -w "%{http_code}" \
-            "$VITE_SUPABASE_URL/rest/v1/boards?select=id&limit=1" \
-            -H "apikey: $VITE_SUPABASE_KEY")
+          # Fragt die Teilen-Funktion mit einem Schlüssel, den es nicht gibt:
+          # die Datenbank arbeitet kurz (= Aktivität), gibt aber nichts heraus.
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
+            "$VITE_SUPABASE_URL/rest/v1/rpc/shared_board" \
+            -H "apikey: $VITE_SUPABASE_KEY" -H "Content-Type: application/json" \
+            -d '{"token":"wachhalter"}')
           echo "Antwort der Datenbank: $code"
           test "$code" = "200"
