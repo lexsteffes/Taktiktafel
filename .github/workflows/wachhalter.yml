@@ -19,6 +19,6 @@ jobs:
           set -a; . ./.env; set +a
           code=$(curl -s -o /dev/null -w "%{http_code}" \
             "$VITE_SUPABASE_URL/rest/v1/boards?select=id&limit=1" \
-            -H "apikey: $VITE_SUPABASE_KEY" -H "Authorization: Bearer $VITE_SUPABASE_KEY")
+            -H "apikey: $VITE_SUPABASE_KEY")
           echo "Antwort der Datenbank: $code"
           test "$code" = "200"
