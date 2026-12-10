@@ -1,0 +1,186 @@
+/* ==========================================================================
+   Design "Salbei" – angelehnt an EffMatch:
+   heller graugrüner Hintergrund, schwebende weiße Karten mit runden Ecken,
+   kräftige schmale Großbuchstaben für Titel, weiches Grün als Akzent.
+   Diese Datei wird NACH index.css geladen und überschreibt nur das Aussehen.
+   ========================================================================== */
+:root {
+  --bg: #E7ECE4;
+  --surface: #FFFFFF;
+  --surface2: #F1F4EE;
+  --border: #DCE3D7;
+  --text: #17211B;
+  --muted: #66736A;
+  --accent: #2E8B57;
+  --accent-text: #1E6B40;
+  --accent-soft: #E1F0E5;
+  --danger: #C8323A;
+  --shadow: 0 1px 2px rgba(23,33,27,0.05), 0 6px 20px rgba(23,33,27,0.07);
+  --shadow-lg: 0 18px 44px rgba(23,33,27,0.16);
+  --radius: 20px;
+  --display: 'Barlow Condensed', 'Arial Narrow', Inter, sans-serif;
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* Kräftige Titel in Großbuchstaben */
+.brand, .lib-brand, .lib-head h1, .roster-head h1, .login-card h1, .sub,
+.section-title, .kit-title, .title-input, .card-title span, .modal h2, .modal h3 {
+  font-family: var(--display); text-transform: uppercase; letter-spacing: 0.01em;
+}
+.lib-head h1, .roster-head h1 { font-size: 40px; font-weight: 800; line-height: 1; }
+.login-card h1 { font-size: 34px; font-weight: 800; }
+.section-title { font-size: 18px; font-weight: 700; }
+.sub { font-size: 24px; font-weight: 800; }
+.kit-title { font-size: 18px; }
+.brand, .lib-brand { font-size: 22px; font-weight: 800; }
+.title-input { font-size: 22px; font-weight: 700; height: 40px; }
+.card-title span { font-size: 18px; font-weight: 700; }
+.lib-section, .card-menu-label, .field-label { letter-spacing: 0.08em; text-transform: uppercase; font-size: 11px; font-weight: 600; }
+
+/* ---------- Kopfzeile: schwebende Kapsel ---------- */
+.topbar {
+  margin: 12px 12px 0; height: 60px; border: 0; border-radius: 999px; padding: 0 10px 0 8px;
+  background: var(--surface); box-shadow: var(--shadow);
+}
+.icon-btn { border: 0; border-radius: 999px; background: var(--surface2); }
+.icon-btn:hover { background: var(--accent-soft); }
+.icon-btn.on { background: var(--accent); color: #fff; }
+.back-btn { border-radius: 999px; padding: 0 14px 0 8px; }
+.back-btn:hover { background: var(--surface2); }
+.title-input:hover, .title-input:focus { background: var(--surface2); border-color: transparent; border-radius: 12px; }
+
+/* ---------- Editor: Werkzeuge, Feld, Einstellungen als Karten ---------- */
+.body { gap: 12px; padding: 12px; }
+.rail {
+  width: 84px; border: 0; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow);
+  padding: 10px 0; overflow-y: auto;
+}
+.rail-btn { border-radius: 14px; }
+.rail-btn:hover { background: var(--surface2); }
+.rail-btn.on { background: var(--accent-soft); color: var(--accent-text); }
+.rail-label { font-weight: 600; }
+.flyout { left: 80px; border: 0; border-radius: 16px; box-shadow: var(--shadow-lg); padding: 8px; }
+.flyout-item { border-radius: 10px; }
+.flyout-item.on, .flyout-item:hover { background: var(--accent-soft); }
+
+.stage { padding: 0; }
+.pitch-frame { border-radius: var(--radius); }
+.panel {
+  width: 300px; border: 0; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow);
+  padding: 16px 18px 24px;
+}
+.tabs, .segmented { background: var(--surface2); border-radius: 999px; padding: 4px; }
+.tabs button, .segmented button { border-radius: 999px; }
+.tabs button.on, .segmented button.on { background: var(--text); color: #fff; box-shadow: none; }
+.tabs button { font-family: var(--display); text-transform: uppercase; font-size: 16px; font-weight: 700; letter-spacing: 0.02em; }
+.segmented.five button { border-radius: 14px; }
+.segmented.four button { border-radius: 14px; }
+
+.field input, .field select, .field textarea, .stepper .num input, .roster-row input, .lib-search, .team-select {
+  background: var(--surface2); border: 1px solid transparent; border-radius: 12px;
+}
+.field input:focus, .field select:focus, .field textarea:focus, .roster-row input:focus, .lib-search:focus, .team-select:focus {
+  outline: none; border-color: var(--accent); background: #fff;
+}
+.stepper > button { border: 0; border-radius: 999px; background: var(--surface2); }
+.stepper > button:hover { background: var(--accent-soft); }
+.chip { border-radius: 999px; border: 1px solid var(--border); background: #fff; font-weight: 500; }
+.chip:hover { border-color: var(--accent); }
+.chip.on { background: var(--text); border-color: var(--text); color: #fff; }
+.swatch { border-radius: 14px; background: var(--surface2); }
+.swatch-color { border-radius: 9px; border: 0; }
+.color { border: 2px solid #fff; box-shadow: 0 0 0 1px var(--border); }
+.color.on { border: 2px solid #fff; box-shadow: 0 0 0 3px var(--accent); }
+.mini.on { outline-color: var(--accent); }
+.swatch.on, .pick.on { border-color: var(--accent); }
+.link { color: var(--accent-text); font-weight: 600; }
+input[type='range'], .switch input { accent-color: var(--accent); }
+
+/* Hauptknopf: grüne Kapsel */
+.primary {
+  border-radius: 999px; background: var(--accent); color: #fff; padding: 0 22px;
+  box-shadow: 0 4px 12px rgba(46,139,87,0.28);
+}
+.primary:hover { background: #267A4B; }
+
+/* Zeitleiste unten: schwebende Kapsel */
+.timeline { border: 0; border-radius: 999px; padding: 8px 12px 8px 8px; box-shadow: var(--shadow); }
+.play { background: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(46,139,87,0.3); }
+.step-chip { border-radius: 999px; border: 0; background: var(--surface2); font-family: var(--display); font-size: 18px; }
+.step-chip.on { border: 0; background: var(--text); color: #fff; }
+.step-add { border-radius: 999px; }
+.toast { border: 0; border-radius: 999px; box-shadow: var(--shadow-lg); font-weight: 500; }
+.measure { border-radius: 999px; }
+.role-swap { background: var(--accent-soft); border-radius: 14px; }
+
+/* Menüs und Fenster */
+.card-menu, .modal { border: 0; border-radius: 18px; box-shadow: var(--shadow-lg); }
+.card-menu button { border-radius: 10px; }
+.card-menu button:hover, .card-menu button.on { background: var(--accent-soft); }
+.modal-back { background: rgba(23,33,27,0.35); backdrop-filter: blur(3px); }
+.progress div { background: var(--accent); }
+
+/* ---------- Anmeldung ---------- */
+.login { background: radial-gradient(circle at 20% 10%, #D6E6D2, var(--bg) 60%); }
+.login-card { border: 0; border-radius: 26px; box-shadow: var(--shadow-lg); padding: 32px; }
+.login-logo, .lib-logo { background: var(--accent); }
+.login-msg { background: var(--accent-soft); color: var(--accent-text); border-radius: 14px; }
+
+/* ---------- Bibliothek ---------- */
+.library { gap: 14px; padding: 14px; }
+.lib-side { border: 0; border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px 14px; }
+.lib-logo { border-radius: 12px; }
+.folder { border-radius: 999px; }
+.folder.on { background: var(--accent-soft); }
+.folder-main { height: 44px; padding: 0 14px; }
+.folder:not(.on):hover { background: var(--surface2); }
+.folder-add { border-radius: 999px; }
+.lib-main { padding: 18px 16px 40px; }
+.lib-crumb { text-transform: uppercase; letter-spacing: 0.08em; font-size: 12px; font-weight: 600; }
+.lib-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+.card {
+  border: 0; border-radius: var(--radius); box-shadow: var(--shadow); padding: 8px;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+.card-open { border-radius: 14px; }
+.card-badge { border-radius: 999px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; font-size: 10px; padding: 4px 10px; }
+.card-foot { padding: 10px 2px 2px 8px; }
+.card-dots { border-radius: 999px; }
+.team-link { border: 0; border-radius: 999px; background: var(--text); color: #fff; padding: 0 18px; }
+.team-link:hover { background: #2A3830; }
+
+/* ---------- Kader & Playbooks ---------- */
+.team { gap: 0; }
+.roster { padding: 24px 24px 40px; }
+.roster-row { border: 0; border-radius: 16px; box-shadow: var(--shadow); padding: 10px 12px; }
+.num-in { font-family: var(--display); font-size: 20px !important; }
+.avatar { border-color: #C9D3C4; background: var(--surface2); }
+.books { gap: 12px; padding: 12px; }
+.books-list, .books-side { border: 0; border-radius: var(--radius); box-shadow: var(--shadow); }
+.books-list .folder-main { border-radius: 999px; }
+.books-list .folder-main.on { background: var(--accent-soft); color: var(--accent-text); }
+.books-pitch { padding: 0; }
+.pick { border-radius: 14px; }
+.pick:hover { background: var(--surface2); }
+.pick.on { background: var(--accent-soft); }
+.pick-num { font-family: var(--display); font-size: 16px; }
+.pick-name { font-family: var(--display); text-transform: uppercase; font-size: 17px; letter-spacing: 0.01em; }
+.pick-name small { font-family: Inter, sans-serif; text-transform: none; letter-spacing: 0; }
+.pick-tag { color: var(--accent-text); }
+.kit-card { border: 0; border-radius: var(--radius); box-shadow: var(--shadow); }
+.kit-preview { border-radius: 14px; background: #3F7F2D; }
+
+/* ---------- Schmale Bildschirme ---------- */
+@media (max-width: 900px) {
+  .body { padding: 8px; gap: 8px; }
+  .topbar { margin: 8px 8px 0; }
+  .rail { width: auto; flex-direction: row; justify-content: flex-start; flex-shrink: 0; border: 0; border-radius: 999px; padding: 6px 10px; overflow-x: auto; overflow-y: hidden; }
+  .rail-btn { min-height: 56px; }
+  .panel { width: auto; border-radius: var(--radius); }
+  .timeline { border-radius: 22px; }
+}
+@media (max-width: 760px) {
+  .library { padding: 8px; gap: 8px; }
+  .lib-head h1, .roster-head h1 { font-size: 32px; }
+}

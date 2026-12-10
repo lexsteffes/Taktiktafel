@@ -5,6 +5,8 @@
 // zusammengesetzt. Alles passiert direkt auf dem Gerät, ohne Server.
 
 import { renderToStaticMarkup } from 'react-dom/server'
+import barlowUrl from '@fontsource/barlow-condensed/files/barlow-condensed-latin-700-normal.woff2?url'
+import interUrl from '@fontsource/inter/files/inter-latin-700-normal.woff2?url'
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer'
 import { GIFEncoder, quantize, applyPalette } from 'gifenc'
 import grassTexture from '../assets/grass.jpg'
@@ -28,6 +30,20 @@ function sizeFor(doc: BoardDoc, long: number) {
   return doc.orientation === 'portrait' ? { w: Math.round(long * 2 / 3 / 2) * 2, h: long } : { w: long, h: Math.round(long * 2 / 3 / 2) * 2 }
 }
 
+// Schriften für Bilder: ein SVG-Bild sieht die Schriften der App nicht,
+// darum werden sie einmal geladen und direkt ins Bild eingebettet.
+let fontCss: Promise<string> | null = null
+async function asDataUrl(url: string) {
+  const blob = await (await fetch(url)).blob()
+  return await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(blob) })
+}
+function embeddedFonts() {
+  fontCss ??= Promise.all([asDataUrl(barlowUrl), asDataUrl(interUrl)])
+    .then(([b, i]) => `@font-face{font-family:'Barlow Condensed';font-weight:700;src:url(${b}) format('woff2')}@font-face{font-family:Inter;font-weight:700;src:url(${i}) format('woff2')}`)
+    .catch(() => '')
+  return fontCss
+}
+
 async function svgString(doc: BoardDoc, objs: BoardObject[], layer: Layer, w: number, h: number) {
   let svg = renderToStaticMarkup(
     <Pitch view={doc.view} orientation={doc.orientation} direction={doc.direction} look={doc.look} layer={layer}>
@@ -43,6 +59,10 @@ async function svgString(doc: BoardDoc, objs: BoardObject[], layer: Layer, w: nu
   svg = svg.replace(/<[^>]*class="pitch-lines"[^>]*>/g, (tag) =>
     tag.replace(/stroke-width="([\d.]+)"/, (_m, v) => `stroke-width="${(Number(v) * vbw / 820).toFixed(4)}"`).replace(' class="pitch-lines"', ''))
   if (layer !== 'objects') svg = svg.split(grassTexture).join(await grassAsData())
+  if (layer !== 'background') {
+    const css = await embeddedFonts()
+    if (css) svg = svg.replace(/(<svg[^>]*>)/, `$1<defs><style>${css}</style></defs>`)
+  }
   return svg
 }
 

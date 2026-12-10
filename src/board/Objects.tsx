@@ -188,8 +188,8 @@ function Player({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
           </g>
         )}
         {name && (
-          <text y={labelY} textAnchor="middle" dominantBaseline="hanging" fill="#fff" fontSize={1.15} fontWeight={700}
-            fontFamily="Inter, system-ui, sans-serif" stroke="rgba(0,0,0,0.6)" strokeWidth={0.28} paintOrder="stroke" letterSpacing={0.02}>
+          <text y={labelY} textAnchor="middle" dominantBaseline="hanging" fill="#fff" fontSize={1.4} fontWeight={700}
+            fontFamily="'Barlow Condensed', 'Arial Narrow', Inter, sans-serif" stroke="rgba(0,0,0,0.55)" strokeWidth={0.3} paintOrder="stroke" letterSpacing={0.03}>
             {name.toUpperCase()}
           </text>
         )}
