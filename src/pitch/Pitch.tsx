@@ -5,7 +5,7 @@
 // Das Bild hat immer dieselbe Form (Quer 3:2 oder Hoch 2:3).
 // Bei "Halb", "Drittel" usw. wird nur hineingezoomt – wie mit einer Kamera.
 
-import { useId, type ReactNode, type Ref, type SVGProps } from 'react'
+import { memo, useId, type ReactNode, type Ref, type SVGProps } from 'react'
 import { viewDef, type PitchSize, type ViewId } from './geometry'
 import grassTexture from '../assets/grass.jpg' // Rasenbild, erzeugt mit tools/grass-generator.py
 
@@ -62,15 +62,12 @@ interface Props {
 
 const MARGIN = 3 // Rand um den Ausschnitt in Metern
 
-export function Pitch({ view, orientation, direction, look, children, groupRef, svgProps }: Props) {
-  const uid = useId().replace(/:/g, '')
+// Ausschnitt, Drehung und Bildgröße berechnen (für Ansicht, Format, Spielrichtung)
+function computeFrame(view: ViewId, orientation: Orientation, direction: Direction) {
   const { size, viewport: vp } = viewDef(view)
   const L = size ? size.length : vp.x1
   const W = size ? size.width : vp.y1
-  const colors = LOOKS[look]
   const { m, counter } = rotation(direction, L, W)
-
-  // Ausschnitt nach der Drehung berechnen …
   const pts = [[vp.x0, vp.y0], [vp.x1, vp.y0], [vp.x0, vp.y1], [vp.x1, vp.y1]].map(([x, y]) => [
     m[0] * x + m[2] * y + m[4],
     m[1] * x + m[3] * y + m[5],
@@ -79,13 +76,16 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
   let bx = Math.min(...xs) - MARGIN, by = Math.min(...ys) - MARGIN
   let bw = Math.max(...xs) - Math.min(...xs) + 2 * MARGIN
   let bh = Math.max(...ys) - Math.min(...ys) + 2 * MARGIN
-  // … und auf das feste Bildformat erweitern (zentriert), damit die Bildgröße gleich bleibt
+  // auf das feste Bildformat erweitern (zentriert), damit die Bildgröße gleich bleibt
   const A = FRAME_ASPECT[orientation]
   if (bw / bh < A) { const nw = bh * A; bx -= (nw - bw) / 2; bw = nw }
   else { const nh = bw / A; by -= (nh - bh) / 2; bh = nh }
-  const box = { x: bx, y: by, w: bw, h: bh }
-  const radius = Math.min(bw, bh) * 0.022
-  const tile = box.w / 3.2 // Kachelgröße des Rasenbildes
+  return { size, L, W, m, counter, box: { x: bx, y: by, w: bw, h: bh }, radius: Math.min(bw, bh) * 0.022 }
+}
+
+export function Pitch({ view, orientation, direction, look, children, groupRef, svgProps }: Props) {
+  const uid = useId().replace(/:/g, '')
+  const { m, counter, box, radius } = computeFrame(view, orientation, direction)
 
   return (
     <svg
@@ -100,54 +100,55 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
         <clipPath id={`clip-${uid}`}>
           <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={radius} />
         </clipPath>
+      </defs>
+      <g clipPath={`url(#clip-${uid})`}>
+        {/* Rasen + Linien: wird nur neu gezeichnet, wenn sich Ansicht oder Darstellung ändert */}
+        <Backdrop view={view} orientation={orientation} direction={direction} look={look} uid={uid} />
+        {/* unsichtbare Ebene für die Umrechnung Bildschirm -> Meter */}
+        <g transform={`matrix(${m.join(',')})`} ref={groupRef} />
+        <g transform={`matrix(${m.join(',')})`}>
+          {children?.({ u: Math.max(box.w, box.h) / 62, counter })}
+        </g>
+      </g>
+      {look === 'white' && (
+        <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={radius} fill="none" stroke="#2A323D" strokeWidth={1} className="pitch-lines" pointerEvents="none" />
+      )}
+    </svg>
+  )
+}
+
+// Hintergrund (Rasen, Streifen, Linien, Lichtverlauf). "memo" heißt: React zeichnet
+// ihn nur neu, wenn sich eine seiner Eigenschaften ändert – nicht bei jedem Hütchen.
+const Backdrop = memo(function Backdrop({ view, orientation, direction, look, uid }: {
+  view: ViewId; orientation: Orientation; direction: Direction; look: LookId; uid: string
+}) {
+  const { size, L, W, m, box } = computeFrame(view, orientation, direction)
+  const colors = LOOKS[look]
+  const tile = box.w / 3.2 // Kachelgröße des Rasenbildes
+  return (
+    <g pointerEvents="none">
+      <defs>
         <pattern id={`diag-${uid}`} width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <rect width="5" height="10" fill="rgba(255,255,255,0.07)" />
           <rect x="5" width="5" height="10" fill="rgba(0,0,0,0.09)" />
         </pattern>
-        {/* Rasenbild als Kachel – Größe passt sich dem Zoom an, damit es immer gleich fein aussieht */}
         <pattern id={`turf-${uid}`} patternUnits="userSpaceOnUse" x={box.x} y={box.y} width={tile} height={tile}>
           <image href={grassTexture} width={tile} height={tile} preserveAspectRatio="none" />
         </pattern>
-        {/* große, unregelmäßige Helligkeitsflecken */}
-        <filter id={`patches-${uid}`} x="0" y="0" width="1" height="1" primitiveUnits="userSpaceOnUse">
-          <feTurbulence type="fractalNoise" baseFrequency={(5 / box.w).toFixed(4)} numOctaves={3} seed={5} />
-          <feColorMatrix type="matrix" values="0 0 0 0 0.75  0 0 0 0 0.9  0 0 0 0 0.5  0 0 0 0.7 -0.34" />
-        </filter>
-        {/* Kreidelinien: ganz leicht unregelmäßig */}
-        <filter id={`chalk-${uid}`} x="-5%" y="-5%" width="110%" height="110%" primitiveUnits="userSpaceOnUse">
-          <feTurbulence type="fractalNoise" baseFrequency={(140 / box.w).toFixed(4)} numOctaves={2} seed={7} result="n" />
-          <feDisplacementMap in="SourceGraphic" in2="n" scale={(box.w / 500).toFixed(3)} xChannelSelector="R" yChannelSelector="G" />
-        </filter>
         <radialGradient id={`glow-${uid}`} cx="50%" cy="45%" r="75%">
           <stop offset="0%" stopColor="#fff" stopOpacity={0.05} />
           <stop offset="100%" stopColor="#000" stopOpacity={0.22} />
         </radialGradient>
       </defs>
-
-      <g clipPath={`url(#clip-${uid})`}>
-        {colors.texture && <rect x={box.x} y={box.y} width={box.w} height={box.h} fill={`url(#turf-${uid})`} />}
-        <g transform={`matrix(${m.join(',')})`} ref={groupRef}>
-          <Grass look={look} L={L} W={W} uid={uid} />
-        </g>
-        {colors.grain > 0 && (
-          <rect x={box.x} y={box.y} width={box.w} height={box.h} filter={`url(#patches-${uid})`} opacity={colors.grain} pointerEvents="none" />
-        )}
-
-        <g transform={`matrix(${m.join(',')})`}>
-          {size && <Lines size={size} color={colors.line} filter={colors.grain > 0 ? `url(#chalk-${uid})` : undefined} />}
-          {children?.({ u: Math.max(box.w, box.h) / 62, counter })}
-        </g>
-
-        {look !== 'white' && (
-          <rect x={box.x} y={box.y} width={box.w} height={box.h} fill={`url(#glow-${uid})`} pointerEvents="none" />
-        )}
+      {colors.texture && <rect x={box.x} y={box.y} width={box.w} height={box.h} fill={`url(#turf-${uid})`} />}
+      <g transform={`matrix(${m.join(',')})`}>
+        <Grass look={look} L={L} W={W} uid={uid} />
+        {size && <Lines size={size} color={colors.line} />}
       </g>
-      {look === 'white' && (
-        <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={radius} fill="none" stroke="#2A323D" strokeWidth={1} className="pitch-lines" />
-      )}
-    </svg>
+      {look !== 'white' && <rect x={box.x} y={box.y} width={box.w} height={box.h} fill={`url(#glow-${uid})`} />}
+    </g>
   )
-}
+})
 
 // Rasen: Grundfarbe plus Mähmuster (in Feld-Koordinaten, dreht sich also mit)
 function Grass({ look, L, W, uid }: { look: LookId; L: number; W: number; uid: string }) {
@@ -205,11 +206,11 @@ function arc(cx: number, cy: number, r: number, from: number, to: number): strin
 }
 
 // Alle Spielfeldlinien
-function Lines({ size: s, color, filter }: { size: PitchSize; color: string; filter?: string }) {
+function Lines({ size: s, color }: { size: PitchSize; color: string }) {
   const L = s.length, W = s.width, cy = W / 2
   const theta = Math.acos((s.boxDepth - s.spot) / s.circle)
   return (
-    <g fill="none" stroke={color} strokeWidth={2.6} strokeLinejoin="round" className="pitch-lines" filter={filter} pointerEvents="none">
+    <g fill="none" stroke={color} strokeWidth={2.6} strokeLinejoin="round" className="pitch-lines" pointerEvents="none">
       <rect x={0} y={0} width={L} height={W} />
       <line x1={L / 2} y1={0} x2={L / 2} y2={W} />
       <circle cx={L / 2} cy={cy} r={s.circle} />

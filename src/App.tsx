@@ -81,6 +81,16 @@ export default function App() {
     latest.current.objects.filter((o) => selected.includes(o.id)).forEach((o) => { next[o.src ?? o.kind] = c })
     setLastColor(next)
   }
+  // Zuletzt eingestellte Drehung je Werkzeug (z. B. Dummys stehen gleich wie der letzte)
+  const [lastRot, setLastRot] = useState<Record<string, number>>(() => {
+    try { return JSON.parse(localStorage.getItem('taktiktafel.drehung') || '{}') } catch { return {} }
+  })
+  useEffect(() => { try { localStorage.setItem('taktiktafel.drehung', JSON.stringify(lastRot)) } catch { /* egal */ } }, [lastRot])
+  const rememberRotation = (ids = selected) => {
+    const next = { ...lastRot }
+    latest.current.objects.filter((o) => ids.includes(o.id) && isRotatable(o)).forEach((o) => { next[o.src ?? o.kind] = o.rotation })
+    setLastRot(next)
+  }
   const rememberSizes = () => {
     const next = { ...lastSize }
     latest.current.objects.filter((o) => selected.includes(o.id) && o.kind !== 'zone').forEach((o) => { next[o.kind] = o.size })
@@ -152,7 +162,7 @@ export default function App() {
     }
     if (tool !== 'select') {
       const kind = tool === 'teamA' || tool === 'teamB' || tool === 'keeper' ? 'player' : tool
-      const obj = makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1, colorOf(tool))
+      const obj = { ...makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1, colorOf(tool)), rotation: lastRot[tool] ?? 0 }
       commit(replaceObjects([...latest.current.objects, obj]))
       setSelected([obj.id])
       return
@@ -234,7 +244,7 @@ export default function App() {
     const g = gesture.current
     gesture.current = null
     if (g?.type === 'move' && g.moved) commit(latest.current, g.before)
-    if (g?.type === 'handle') commit(latest.current, g.before)
+    if (g?.type === 'handle') { commit(latest.current, g.before); if (g.handle === 'rotate') rememberRotation([g.id]) }
     if (g?.type === 'draw') {
       const o = latest.current.objects.find((x) => x.id === g.id)
       const pts = o?.points ?? []
@@ -542,7 +552,8 @@ export default function App() {
 
                   {rotatables.length > 0 && (
                     <Field label={T('label.rotation')}>
-                      <Stepper value={((rotatables[0].rotation % 360) + 360) % 360} min={0} max={359} step={5} factor={1} unit="°" {...stepperEvents}
+                      <Stepper value={((rotatables[0].rotation % 360) + 360) % 360} min={0} max={359} step={5} factor={1} unit="°"
+                        onStart={slider.start} onEnd={() => { slider.end(); rememberRotation() }}
                         onLive={(v) => slider.live((o) => (isRotatable(o) ? { ...o, rotation: v } : o))} />
                     </Field>
                   )}
