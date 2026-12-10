@@ -1,0 +1,164 @@
+// Export: Bild (PNG), Video (MP4) und GIF.
+//
+// Idee: Jedes Bild der Animation wird als Vektorgrafik (SVG) erzeugt, auf eine
+// unsichtbare Zeichenfläche (Canvas) gemalt und dann zu PNG, Video oder GIF
+// zusammengesetzt. Alles passiert direkt auf dem Gerät, ohne Server.
+
+import { renderToStaticMarkup } from 'react-dom/server'
+import { Muxer, ArrayBufferTarget } from 'mp4-muxer'
+import { GIFEncoder, quantize, applyPalette } from 'gifenc'
+import grassTexture from '../assets/grass.jpg'
+import { Pitch } from '../pitch/Pitch'
+import { BoardItem } from '../board/Objects'
+import { frameAt, totalDuration, viewObjects } from '../anim/timeline'
+import { byLayer, type BoardDoc, type BoardObject } from '../model'
+
+type Layer = 'all' | 'background' | 'objects'
+
+let grassData: string | null = null
+async function grassAsData(): Promise<string> {
+  if (grassData) return grassData
+  if (grassTexture.startsWith('data:')) return (grassData = grassTexture)
+  const blob = await (await fetch(grassTexture)).blob()
+  grassData = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.readAsDataURL(blob) })
+  return grassData
+}
+
+function sizeFor(doc: BoardDoc, long: number) {
+  return doc.orientation === 'portrait' ? { w: Math.round(long * 2 / 3 / 2) * 2, h: long } : { w: long, h: Math.round(long * 2 / 3 / 2) * 2 }
+}
+
+async function svgString(doc: BoardDoc, objs: BoardObject[], layer: Layer, w: number, h: number) {
+  let svg = renderToStaticMarkup(
+    <Pitch view={doc.view} orientation={doc.orientation} direction={doc.direction} look={doc.look} layer={layer}>
+      {({ u, counter }) => byLayer(objs.filter((o) => !o.hidden)).map((o) => (
+        <BoardItem key={o.id} obj={o} k={1.0 * doc.globalSize} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
+      ))}
+    </Pitch>,
+  )
+  svg = svg.replace('width="100%" height="100%"', `width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"`)
+  // Linien, die am Bildschirm immer gleich dünn sind ("pitch-lines"), für das Bild
+  // in eine feste Breite umrechnen – so wirken sie im Export wie auf dem Bildschirm
+  const vbw = Number(svg.match(/viewBox="[^"]*?\s[^\s"]+\s([^\s"]+)\s/)?.[1] ?? 100)
+  svg = svg.replace(/<[^>]*class="pitch-lines"[^>]*>/g, (tag) =>
+    tag.replace(/stroke-width="([\d.]+)"/, (_m, v) => `stroke-width="${(Number(v) * vbw / 820).toFixed(4)}"`).replace(' class="pitch-lines"', ''))
+  if (layer !== 'objects') svg = svg.split(grassTexture).join(await grassAsData())
+  return svg
+}
+
+function loadImage(svg: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('Bild konnte nicht erzeugt werden'))
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  })
+}
+
+function canvasOf(w: number, h: number) {
+  const c = document.createElement('canvas')
+  c.width = w; c.height = h
+  return { c, ctx: c.getContext('2d', { willReadFrequently: true })! }
+}
+
+// Hintergrund einmal malen, danach pro Bild nur die Objekte darüber
+async function makeRenderer(doc: BoardDoc, w: number, h: number) {
+  const bg = await loadImage(await svgString(doc, [], 'background', w, h))
+  const { c, ctx } = canvasOf(w, h)
+  return {
+    canvas: c, ctx,
+    async draw(objs: BoardObject[]) {
+      const fg = await loadImage(await svgString(doc, objs, 'objects', w, h))
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, w, h)
+      ctx.drawImage(bg, 0, 0, w, h)
+      ctx.drawImage(fg, 0, 0, w, h)
+    },
+  }
+}
+
+// ---------- Speichern / Teilen ----------
+export async function saveBlob(blob: Blob, filename: string) {
+  const file = new File([blob], filename, { type: blob.type })
+  const touch = matchMedia('(pointer: coarse)').matches
+  if (touch && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return } catch { /* abgebrochen -> normal herunterladen */ }
+  }
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url; a.download = filename
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
+
+const safeName = (title: string) => (title.trim() || 'Taktiktafel').replace(/[^\p{L}\p{N} _-]+/gu, '').replace(/\s+/g, ' ').trim() || 'Taktiktafel'
+
+// ---------- PNG ----------
+export async function exportPNG(doc: BoardDoc, step: number, title: string) {
+  const { w, h } = sizeFor(doc, 2400)
+  const r = await makeRenderer(doc, w, h)
+  await r.draw(viewObjects(doc, step))
+  const blob = await new Promise<Blob>((res) => r.canvas.toBlob((b) => res(b!), 'image/png'))
+  await saveBlob(blob, `${safeName(title)}.png`)
+}
+
+// ---------- Video (MP4) ----------
+export function canExportVideo() { return typeof window.VideoEncoder !== 'undefined' }
+
+export async function exportVideo(doc: BoardDoc, title: string, onProgress: (p: number) => void) {
+  if (!canExportVideo()) throw new Error('video-unsupported')
+  const fps = 30
+  const { w, h } = sizeFor(doc, 1500)
+  const speed = doc.speed ?? 1
+  const dur = totalDuration(doc, speed) + 0.6
+  const frames = Math.ceil(dur * fps)
+
+  const codecs = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']
+  let codec = ''
+  for (const c of codecs) {
+    const ok = await VideoEncoder.isConfigSupported({ codec: c, width: w, height: h, bitrate: 6_000_000, framerate: fps })
+    if (ok.supported) { codec = c; break }
+  }
+  if (!codec) throw new Error('video-unsupported')
+
+  const target = new ArrayBufferTarget()
+  const muxer = new Muxer({ target, video: { codec: 'avc', width: w, height: h }, fastStart: 'in-memory' })
+  let failure: unknown = null
+  const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { failure = e } })
+  enc.configure({ codec, width: w, height: h, bitrate: 6_000_000, framerate: fps })
+
+  const r = await makeRenderer(doc, w, h)
+  for (let f = 0; f < frames; f++) {
+    if (failure) throw failure
+    await r.draw(frameAt(doc, f / fps, speed))
+    const frame = new VideoFrame(r.canvas, { timestamp: Math.round((f * 1e6) / fps), duration: Math.round(1e6 / fps) })
+    enc.encode(frame, { keyFrame: f % 60 === 0 })
+    frame.close()
+    if (enc.encodeQueueSize > 8) await new Promise((res) => enc.addEventListener('dequeue', res, { once: true }))
+    onProgress((f + 1) / frames)
+  }
+  await enc.flush()
+  muxer.finalize()
+  await saveBlob(new Blob([target.buffer], { type: 'video/mp4' }), `${safeName(title)}.mp4`)
+}
+
+// ---------- GIF ----------
+export async function exportGIF(doc: BoardDoc, title: string, onProgress: (p: number) => void) {
+  const fps = 10
+  const { w, h } = sizeFor(doc, 720)
+  const speed = doc.speed ?? 1
+  const dur = totalDuration(doc, speed) + 0.6
+  const frames = Math.ceil(dur * fps)
+  const gif = GIFEncoder()
+  const r = await makeRenderer(doc, w, h)
+  for (let f = 0; f < frames; f++) {
+    await r.draw(frameAt(doc, f / fps, speed))
+    const data = r.ctx.getImageData(0, 0, w, h).data
+    const palette = quantize(data, 256)
+    gif.writeFrame(applyPalette(data, palette), w, h, { palette, delay: Math.round(1000 / fps), repeat: doc.loop === false ? -1 : 0 })
+    onProgress((f + 1) / frames)
+    if (f % 4 === 0) await new Promise((res) => setTimeout(res, 0)) // Anzeige kurz aktualisieren lassen
+  }
+  gif.finish()
+  await saveBlob(new Blob([gif.bytes() as BlobPart], { type: 'image/gif' }), `${safeName(title)}.gif`)
+}

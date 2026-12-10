@@ -7,6 +7,8 @@ import type { ViewId } from '../pitch/geometry'
 import { t, type Lang, type TextKey } from '../i18n'
 import { BoardItem, type HandleKind } from '../board/Objects'
 import { useHistory } from '../board/useHistory'
+import { addStep, applyEdit, deleteStep, frameAt, setStepDur, totalDuration, viewObjects } from '../anim/timeline'
+import { canExportVideo, exportGIF, exportPNG, exportVideo } from '../export/exporter'
 import {
   COLORS, DEFAULT_COLOR, centerOf, isRotatable, makeDrawing, makeObject, moveObj, newId,
   type BoardDoc, type BoardObject, type DrawTool, type LineStyle, type ObjKind, type PlaceTool, type Pt, type Shape, type ZoneShape,
@@ -61,6 +63,15 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const [panelOpen, setPanelOpen] = useState(() => localStorage.getItem('taktiktafel.panel') !== 'zu')
   useEffect(() => { try { localStorage.setItem('taktiktafel.panel', panelOpen ? 'auf' : 'zu') } catch { /* egal */ } }, [panelOpen])
   const [flyout, setFlyout] = useState<Flyout>(null)
+  // Animation: welcher Schritt gerade bearbeitet wird, und ob gerade abgespielt wird
+  const [step, setStepState] = useState(0)
+  const stepRef = useRef(0)
+  const setStep = (k: number) => { stepRef.current = k; setStepState(k) }
+  const [playing, setPlaying] = useState(false)
+  const [playT, setPlayT] = useState(0)
+  const [exportMenu, setExportMenu] = useState(false)
+  const [exporting, setExporting] = useState<null | { label: string; p: number }>(null)
+  const objsOf = (d: BoardDoc) => viewObjects(d, stepRef.current)
   const [marquee, setMarquee] = useState<null | { x0: number; y0: number; x1: number; y1: number }>(null)
   // Zuletzt eingestellte Größe je Objektart – neue Objekte übernehmen sie
   const [lastSize, setLastSize] = useState<Record<string, number>>(() => {
@@ -77,7 +88,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     const fn = (o: BoardObject) => ({ ...o, color: c })
     if (live) slider.live(fn); else update(fn)
     const next = { ...lastColor }
-    latest.current.objects.filter((o) => selected.includes(o.id)).forEach((o) => { next[o.src ?? o.kind] = c })
+    objsOf(latest.current).filter((o) => selected.includes(o.id)).forEach((o) => { next[o.src ?? o.kind] = c })
     setLastColor(next)
   }
   // Zuletzt eingestellte Drehung je Werkzeug (z. B. Dummys stehen gleich wie der letzte)
@@ -87,12 +98,12 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   useEffect(() => { try { localStorage.setItem('taktiktafel.drehung', JSON.stringify(lastRot)) } catch { /* egal */ } }, [lastRot])
   const rememberRotation = (ids = selected) => {
     const next = { ...lastRot }
-    latest.current.objects.filter((o) => ids.includes(o.id) && isRotatable(o)).forEach((o) => { next[o.src ?? o.kind] = o.rotation })
+    objsOf(latest.current).filter((o) => ids.includes(o.id) && isRotatable(o)).forEach((o) => { next[o.src ?? o.kind] = o.rotation })
     setLastRot(next)
   }
   const rememberSizes = () => {
     const next = { ...lastSize }
-    latest.current.objects.filter((o) => selected.includes(o.id) && o.kind !== 'zone').forEach((o) => { next[o.kind] = o.size })
+    objsOf(latest.current).filter((o) => selected.includes(o.id) && o.kind !== 'zone').forEach((o) => { next[o.kind] = o.size })
     setLastSize(next)
   }
 
@@ -119,28 +130,29 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     return () => window.clearTimeout(id)
   }, [doc, onSave])
 
-  const sel = useMemo(() => doc.objects.filter((o) => selected.includes(o.id)), [doc, selected])
+  const viewObjs = useMemo(() => viewObjects(doc, step), [doc, step])
+  const sel = useMemo(() => viewObjs.filter((o) => selected.includes(o.id)), [viewObjs, selected])
   const selKey = selected.join(',')
   useEffect(() => {
     if (selKey) { setPanelOpen(true); setTab('selection') }
   }, [selKey])
 
   // ---------- Hilfsfunktionen ----------
-  const replaceObjects = (objects: BoardObject[]) => ({ ...latest.current, objects })
+  const replaceObjects = (objects: BoardObject[]) => applyEdit(latest.current, stepRef.current, objects)
   const update = (fn: (o: BoardObject) => BoardObject, ids = selected) =>
-    commit(replaceObjects(latest.current.objects.map((o) => (ids.includes(o.id) ? fn(o) : o))))
+    commit(replaceObjects(objsOf(latest.current).map((o) => (ids.includes(o.id) ? fn(o) : o))))
   const setDocField = <K extends keyof BoardDoc>(key: K, value: BoardDoc[K]) => commit({ ...latest.current, [key]: value })
   const setFraming = (view: ViewId, orientation: Orientation) =>
     commit({ ...latest.current, view, orientation, direction: bestDirection(view, orientation) })
 
   const deleteSelected = () => {
     if (!selected.length) return
-    commit(replaceObjects(latest.current.objects.filter((o) => !selected.includes(o.id))))
+    commit(replaceObjects(objsOf(latest.current).filter((o) => !selected.includes(o.id))))
     setSelected([])
   }
   const duplicateSelected = () => {
     const copies = sel.map((o) => ({ ...moveObj(o, 3, 3), id: newId() }))
-    commit(replaceObjects([...latest.current.objects, ...copies]))
+    commit(replaceObjects([...objsOf(latest.current), ...copies]))
     setSelected(copies.map((c) => c.id))
   }
   const chooseTool = (next: Tool) => { setTool(next); setFlyout(null) }
@@ -191,7 +203,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       const base = makeDrawing(tool as DrawTool, p)
       const obj = { ...base, size: tool.startsWith('line:') ? lastSize.line ?? 1 : 1, color: colorOf(base.kind) }
       gesture.current = { type: 'draw', before: latest.current, id: obj.id }
-      preview(replaceObjects([...latest.current.objects, obj]))
+      preview(replaceObjects([...objsOf(latest.current), obj]))
       setSelected([obj.id])
       capture(e)
       return
@@ -199,7 +211,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     if (tool !== 'select') {
       const kind = tool === 'teamA' || tool === 'teamB' || tool === 'keeper' ? 'player' : tool
       const obj = { ...makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1, colorOf(tool)), rotation: lastRot[tool] ?? 0 }
-      commit(replaceObjects([...latest.current.objects, obj]))
+      commit(replaceObjects([...objsOf(latest.current), obj]))
       setSelected([obj.id])
       return
     }
@@ -243,10 +255,10 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       const dx = p.x - g.start.x, dy = p.y - g.start.y
       if (!g.moved && Math.hypot(dx, dy) < 0.3) return
       g.moved = true
-      preview({ ...g.before, objects: g.before.objects.map((o) => (g.ids.includes(o.id) ? moveObj(o, dx, dy) : o)) })
+      preview(applyEdit(g.before, stepRef.current, objsOf(g.before).map((o) => (g.ids.includes(o.id) ? moveObj(o, dx, dy) : o))))
       return
     }
-    const cur = latest.current.objects
+    const cur = objsOf(latest.current)
     if (g.type === 'draw') {
       preview(replaceObjects(cur.map((o) => {
         if (o.id !== g.id) return o
@@ -285,7 +297,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     if (g?.type === 'move' && g.moved) commit(latest.current, g.before)
     if (g?.type === 'handle') { commit(latest.current, g.before); if (g.handle === 'rotate') rememberRotation([g.id]) }
     if (g?.type === 'draw') {
-      const o = latest.current.objects.find((x) => x.id === g.id)
+      const o = objsOf(latest.current).find((x) => x.id === g.id)
       const pts = o?.points ?? []
       const span = pts.length ? Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y) : 0
       const tooSmall = o?.zoneShape === 'free' ? pts.length < 4 : span < 1
@@ -296,7 +308,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       const [xa, xb] = [Math.min(marquee.x0, marquee.x1), Math.max(marquee.x0, marquee.x1)]
       const [ya, yb] = [Math.min(marquee.y0, marquee.y1), Math.max(marquee.y0, marquee.y1)]
       if (xb - xa > 0.5 || yb - ya > 0.5) {
-        const inside = latest.current.objects
+        const inside = objsOf(latest.current)
           .filter((o) => { const c = centerOf(o); return c.x >= xa && c.x <= xb && c.y >= ya && c.y <= yb })
           .map((o) => o.id)
         setSelected((s) => [...new Set([...s, ...inside])])
@@ -305,15 +317,66 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     }
   }
 
+  // ---------- Animation ----------
+  const speed = doc.speed ?? 1
+  const total = totalDuration(doc, speed)
+  useEffect(() => {
+    if (!playing) return
+    let raf = 0
+    const start = performance.now() - playT * 1000
+    const tick = (now: number) => {
+      let tt = (now - start) / 1000
+      if (tt > total + 0.5) {
+        if (latest.current.loop !== false) { setPlayT(0); setPlaying(false); setTimeout(() => setPlaying(true), 0); return }
+        setPlaying(false); setPlayT(0); setStep((latest.current.steps?.length ?? 1) - 1); return
+      }
+      tt = Math.min(tt, total)
+      setPlayT(tt)
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing])
+  const togglePlay = () => {
+    if (!isAnim) return
+    if (playing) { setPlaying(false); return }
+    setSelected([]); setMarquee(null); setPlayT(0); setPlaying(true)
+  }
+  const goStep = (i: number) => { setPlaying(false); setStep(i) }
+  const newStep = () => {
+    const { doc: d, index } = addStep(latest.current, stepRef.current)
+    commit(d); setPlaying(false); setStep(index)
+  }
+  const removeStep = () => {
+    if (!window.confirm(T('anim.confirmDelete', { n: step + 1 }))) return
+    const d = deleteStep(latest.current, stepRef.current)
+    commit(d); setStep(Math.max(0, Math.min(stepRef.current, (d.steps?.length ?? 1) - 1)))
+  }
+  const runExport = async (kind: 'png' | 'mp4' | 'gif') => {
+    setExportMenu(false); setPlaying(false)
+    const label = kind === 'png' ? T('exp.png') : kind === 'mp4' ? T('exp.mp4') : T('exp.gif')
+    setExporting({ label, p: 0 })
+    try {
+      if (kind === 'png') await exportPNG(latest.current, stepRef.current, title)
+      if (kind === 'mp4') await exportVideo(latest.current, title, (p) => setExporting({ label, p }))
+      if (kind === 'gif') await exportGIF(latest.current, title, (p) => setExporting({ label, p }))
+    } catch (err) {
+      window.alert((err as Error).message === 'video-unsupported' ? T('exp.noVideo') : T('exp.failed') + ' ' + (err as Error).message)
+    }
+    setExporting(null)
+  }
+
   // Tastatur (am Computer)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      if (e.key === ' ' && isAnim) { e.preventDefault(); togglePlay() }
       if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected()
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo() }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setSelected(latest.current.objects.map((o) => o.id)) }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setSelected(objsOf(latest.current).map((o) => o.id)) }
       if (e.key === 'Escape') { setSelected([]); setTool('select') }
     }
     window.addEventListener('keydown', onKey)
@@ -326,7 +389,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     end: () => { if (sliderBefore.current) commit(latest.current, sliderBefore.current); sliderBefore.current = null },
     live: (fn: (o: BoardObject) => BoardObject) => {
       if (!sliderBefore.current) sliderBefore.current = latest.current
-      preview(replaceObjects(latest.current.objects.map((o) => (selected.includes(o.id) ? fn(o) : o))))
+      preview(replaceObjects(objsOf(latest.current).map((o) => (selected.includes(o.id) ? fn(o) : o))))
     },
   }
   const stepperEvents = { onStart: slider.start, onEnd: slider.end }
@@ -339,7 +402,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
 
   // Nummern ein/aus: beim Einschalten bekommen alle markierten ohne Nummer die nächste freie
   const toggleNumbers = (on: boolean) => {
-    const objs = latest.current.objects
+    const objs = objsOf(latest.current)
     if (!on) return update((o) => (o.kind === 'player' ? { ...o, number: '' } : o))
     let next = Math.max(0, ...objs.filter((o) => o.kind === 'player').map((o) => Number(o.number) || 0)) + 1
     update((o) => (o.kind === 'player' && !o.number ? { ...o, number: String(next++) } : o))
@@ -355,7 +418,16 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const k = TOKEN_METERS * doc.globalSize
 
   // Zeichenreihenfolge: Zonen unten, dann Linien, dann Spielsteine
-  const ordered = [...doc.objects].sort((a, b) => layer(a) - layer(b))
+  // Was gerade gezeigt wird: beim Abspielen das berechnete Bild, sonst der aktuelle Schritt
+  const steps = doc.steps ?? []
+  const isAnim = steps.length > 1
+  const shownObjs = playing ? frameAt(doc, playT, doc.speed ?? 1) : viewObjs.map((o) => (o.hidden ? { ...o, fade: 0.3 } : o))
+  const ordered = [...shownObjs].sort((a, b) => layer(a) - layer(b))
+  // Geisterbild: wo Spielsteine im vorherigen Schritt standen
+  const ghosts = !playing && step > 0 ? viewObjects(doc, step - 1).filter((g) => {
+    const now = viewObjs.find((o) => o.id === g.id)
+    return now && !g.hidden && !now.hidden && g.kind !== 'line' && g.kind !== 'zone' && Math.hypot(now.x - g.x, now.y - g.y) > 0.5
+  }) : []
 
   return (
     <div className="app">
@@ -369,6 +441,17 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
         {syncBadge}
         <div className="topbar-actions">
+          <div className="export-wrap">
+            <button className="primary small" onClick={() => setExportMenu((v) => !v)}>{T('exp.button')}</button>
+            {exportMenu && (
+              <div className="card-menu export-menu">
+                <button onClick={() => runExport('png')}>{T('exp.png')}</button>
+                <button onClick={() => runExport('mp4')} disabled={!isAnim || !canExportVideo()}>{T('exp.mp4')}</button>
+                <button onClick={() => runExport('gif')} disabled={!isAnim}>{T('exp.gif')}</button>
+                {!isAnim && <div className="card-menu-label">{T('exp.onlyAnim')}</div>}
+              </div>
+            )}
+          </div>
           <button className="icon-btn" onClick={undo} disabled={!canUndo} aria-label={T('action.undo')} title={T('action.undo')}>
             <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M5 4L2 7l3 3" /><path d="M2 7h8a4 4 0 0 1 0 8H7" /></svg>
           </button>
@@ -386,6 +469,15 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
         </div>
       </header>
 
+      {exporting && (
+        <div className="modal-back">
+          <div className="modal">
+            <div className="section-title">{exporting.label}</div>
+            <div className="progress"><div style={{ width: `${Math.round(exporting.p * 100)}%` }} /></div>
+            <div className="hint">{Math.round(exporting.p * 100)} %</div>
+          </div>
+        </div>
+      )}
       <div className="body">
         {/* ---------- Werkzeuge ---------- */}
         <nav className="rail">
@@ -454,15 +546,20 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
             <Pitch
               view={doc.view} orientation={doc.orientation} direction={doc.direction} look={doc.look}
               groupRef={groupRef}
-              svgProps={{ onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }}
+              svgProps={playing ? { onPointerDown: () => setPlaying(false) } : { onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }}
             >
               {({ u, counter }) => {
                 counterRef.current = counter
                 return (
                   <>
+                    {ghosts.map((g) => (
+                      <g key={'ghost-' + g.id} pointerEvents="none">
+                        <BoardItem obj={{ ...g, fade: 0.28, name: '' }} k={k} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
+                      </g>
+                    ))}
                     {ordered.map((o) => (
                       <BoardItem key={o.id} obj={o} k={k} hu={u} counter={counter}
-                        selected={selected.includes(o.id)} showHandles={selected.length === 1 && !isDraw}
+                        selected={!playing && selected.includes(o.id)} showHandles={!playing && selected.length === 1 && !isDraw}
                         onPointerDown={onObjectDown} onHandleDown={onHandleDown} />
                     ))}
                     {marquee && (
@@ -477,6 +574,41 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                 )
               }}
             </Pitch>
+          </div>
+          <div className="timeline">
+            <button className={'play' + (playing ? ' on' : '')} onClick={togglePlay} disabled={!isAnim} aria-label={playing ? T('anim.pause') : T('anim.play')} title={playing ? T('anim.pause') : T('anim.play')}>
+              {playing
+                ? <svg width="18" height="18" viewBox="0 0 14 14"><rect x="3" y="2" width="3" height="10" rx="1" fill="currentColor" /><rect x="8" y="2" width="3" height="10" rx="1" fill="currentColor" /></svg>
+                : <svg width="18" height="18" viewBox="0 0 14 14"><path d="M3.5 2l8.5 5-8.5 5z" fill="currentColor" /></svg>}
+            </button>
+            <div className="steps">
+              {(isAnim ? steps : [null]).map((_, i) => (
+                <button key={i} className={'step-chip' + (!playing && step === i ? ' on' : '')} onClick={() => goStep(i)}>{i + 1}</button>
+              ))}
+              <button className="step-add" onClick={newStep}>+ {T('anim.step')}</button>
+            </div>
+            {isAnim ? (
+              <div className="timeline-opts">
+                {step > 0 && (
+                  <div className="timeline-dur">
+                    <span>{T('anim.duration')}</span>
+                    <Stepper value={steps[step]?.dur ?? 1.5} min={0.25} max={8} step={0.25} factor={1} decimals={2} unit="s" {...stepperEvents}
+                      onLive={(v) => { if (!sliderBefore.current) sliderBefore.current = latest.current; preview(setStepDur(latest.current, stepRef.current, v)) }} />
+                  </div>
+                )}
+                <div className="segmented four small">
+                  {[0.5, 1, 1.5, 2].map((v) => (
+                    <button key={v} className={speed === v ? 'on' : ''} onClick={() => setDocField('speed', v)}>{String(v).replace('.', ',')}×</button>
+                  ))}
+                </div>
+                <label className="switch"><input type="checkbox" checked={doc.loop !== false} onChange={(e) => setDocField('loop', e.target.checked)} /><span>{T('anim.loop')}</span></label>
+                <button className="icon-btn" onClick={removeStep} aria-label={T('anim.deleteStep')} title={T('anim.deleteStep')}>
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.8 9.5h6.4L12 4" /></svg>
+                </button>
+              </div>
+            ) : (
+              <span className="hint small-top">{T('anim.hint')}</span>
+            )}
           </div>
         </main>
 
@@ -494,7 +626,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                   <input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} />
                   <span>{T('label.multi')}</span>
                 </label>
-                <button className="link" onClick={() => setSelected(doc.objects.map((o) => o.id))}>{T('action.selectAll')}</button>
+                <button className="link" onClick={() => setSelected(viewObjs.map((o) => o.id))}>{T('action.selectAll')}</button>
               </div>
 
               {sel.length === 0 ? (
@@ -506,7 +638,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                 <>
                   <div className="row between">
                     <div className="section-title">{T('hint.count', { n: sel.length })}</div>
-                    {single && <button className="link" onClick={() => setSelected(doc.objects.filter((o) => o.kind === single.kind && o.color === single.color).map((o) => o.id))}>{T('action.selectSame')}</button>}
+                    {single && <button className="link" onClick={() => setSelected(viewObjs.filter((o) => o.kind === single.kind && o.color === single.color).map((o) => o.id))}>{T('action.selectSame')}</button>}
                   </div>
 
                   <Field label={T('label.color')}>
@@ -608,6 +740,12 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                     </Field>
                   )}
 
+                  {isAnim && (
+                    <label className="switch">
+                      <input type="checkbox" checked={sel.every((o) => !o.hidden)} onChange={(e) => update((o) => ({ ...o, hidden: !e.target.checked }))} />
+                      <span>{T('anim.visible', { n: step + 1 })}</span>
+                    </label>
+                  )}
                   <div className="segmented two">
                     <button onClick={duplicateSelected}>{T('action.duplicate')}</button>
                     <button className="danger" onClick={deleteSelected}>{T('action.delete')}</button>
@@ -667,13 +805,13 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
 }
 
 // Regler mit −/+ Knöpfen und Zahlenfeld (für genaue Werte)
-function Stepper({ value, min, max, step, factor, unit, onStart, onLive, onEnd }: {
-  value: number; min: number; max: number; step: number; factor: number; unit: string
+function Stepper({ value, min, max, step, factor, unit, onStart, onLive, onEnd, decimals = 0 }: {
+  value: number; min: number; max: number; step: number; factor: number; unit: string; decimals?: number
   onStart: () => void; onLive: (v: number) => void; onEnd: () => void
 }) {
   const clamp = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step))
   const setOnce = (v: number) => { onStart(); onLive(clamp(v)); onEnd() }
-  const shown = Math.round(value * factor)
+  const shown = Number((value * factor).toFixed(decimals))
   return (
     <div className="stepper">
       <button aria-label="−" onClick={() => setOnce(value - step)}>−</button>
@@ -682,8 +820,8 @@ function Stepper({ value, min, max, step, factor, unit, onStart, onLive, onEnd }
         onChange={(e) => onLive(Number(e.target.value))} />
       <button aria-label="+" onClick={() => setOnce(value + step)}>+</button>
       <label className="num">
-        <input key={shown} type="number" inputMode="numeric" defaultValue={shown}
-          onBlur={(e) => { const n = Number(e.target.value); if (!Number.isNaN(n) && n !== shown) { onStart(); onLive(Math.min(max, Math.max(min, n / factor))); onEnd() } }}
+        <input key={shown} type="text" inputMode="decimal" defaultValue={String(shown).replace('.', ',')}
+          onBlur={(e) => { const n = Number(e.target.value.replace(',', '.')); if (!Number.isNaN(n) && n !== shown) { onStart(); onLive(Math.min(max, Math.max(min, n / factor))); onEnd() } }}
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
         <span>{unit}</span>
       </label>

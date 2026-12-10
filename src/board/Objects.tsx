@@ -27,9 +27,9 @@ const AMBER = '#FFB020'
 
 export function BoardItem(props: ItemProps) {
   const { obj } = props
-  if (obj.kind === 'line') return <LineItem {...props} />
-  if (obj.kind === 'zone') return <ZoneItem {...props} />
-  return <TokenItem {...props} />
+  const inner = obj.kind === 'line' ? <LineItem {...props} /> : obj.kind === 'zone' ? <ZoneItem {...props} /> : <TokenItem {...props} />
+  // fade < 1: halb durchsichtig (ausgeblendet in diesem Schritt, Geisterbild oder Überblendung)
+  return obj.fade !== undefined && obj.fade < 1 ? <g opacity={obj.fade}>{inner}</g> : inner
 }
 
 // ---------------------------------------------------------------------------

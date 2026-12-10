@@ -58,6 +58,7 @@ interface Props {
   children?: (ctx: { u: number; counter: number }) => ReactNode
   groupRef?: Ref<SVGGElement>       // für die Umrechnung Bildschirm -> Meter
   svgProps?: SVGProps<SVGSVGElement> // z. B. Finger-/Maus-Ereignisse
+  layer?: 'all' | 'background' | 'objects' // für den Export: nur Hintergrund oder nur Objekte
 }
 
 const MARGIN = 3 // Rand um den Ausschnitt in Metern
@@ -83,7 +84,7 @@ function computeFrame(view: ViewId, orientation: Orientation, direction: Directi
   return { size, L, W, m, counter, box: { x: bx, y: by, w: bw, h: bh }, radius: Math.min(bw, bh) * 0.022 }
 }
 
-export function Pitch({ view, orientation, direction, look, children, groupRef, svgProps }: Props) {
+export function Pitch({ view, orientation, direction, look, children, groupRef, svgProps, layer = 'all' }: Props) {
   const uid = useId().replace(/:/g, '')
   const { m, counter, box, radius } = computeFrame(view, orientation, direction)
 
@@ -103,14 +104,14 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
       </defs>
       <g clipPath={`url(#clip-${uid})`}>
         {/* Rasen + Linien: wird nur neu gezeichnet, wenn sich Ansicht oder Darstellung ändert */}
-        <Backdrop view={view} orientation={orientation} direction={direction} look={look} uid={uid} />
+        {layer !== 'objects' && <Backdrop view={view} orientation={orientation} direction={direction} look={look} uid={uid} />}
         {/* unsichtbare Ebene für die Umrechnung Bildschirm -> Meter */}
         <g transform={`matrix(${m.join(',')})`} ref={groupRef} />
         <g transform={`matrix(${m.join(',')})`}>
-          {children?.({ u: Math.max(box.w, box.h) / 62, counter })}
+          {layer !== 'background' && children?.({ u: Math.max(box.w, box.h) / 62, counter })}
         </g>
       </g>
-      {look === 'white' && (
+      {look === 'white' && layer !== 'objects' && (
         <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={radius} fill="none" stroke="#2A323D" strokeWidth={1} className="pitch-lines" pointerEvents="none" />
       )}
     </svg>

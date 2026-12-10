@@ -4,9 +4,10 @@ import { db, createBoard, createFolder, updateBoard, updateFolder, type BoardRow
 import { useLive } from '../data/useLive'
 import { scheduleSync } from '../data/sync'
 import { t, type Lang, type TextKey } from '../i18n'
-import { EMPTY_DOC, type BoardDoc } from '../model'
+import { EMPTY_DOC, byLayer, type BoardDoc } from '../model'
 import { Pitch } from '../pitch/Pitch'
 import { BoardItem } from '../board/Objects'
+import { viewObjects } from '../anim/timeline'
 
 const ALL = '__all__', UNFILED = '__none__'
 
@@ -184,7 +185,7 @@ function Thumb({ doc }: { doc: BoardDoc }) {
   return (
     <div className="thumb">
       <Pitch view={d.view} orientation={d.orientation} direction={d.direction} look={d.look}>
-        {({ u, counter }) => d.objects.map((o) => (
+        {({ u, counter }) => byLayer(viewObjects(d, 0).filter((o) => !o.hidden)).map((o) => (
           <BoardItem key={o.id} obj={o} k={1.0 * d.globalSize} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
         ))}
       </Pitch>

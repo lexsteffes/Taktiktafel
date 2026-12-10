@@ -138,6 +138,22 @@ const texts = {
   'auth.offline': { de: 'Für die erste Anmeldung brauchst du Internet. Danach funktioniert die App auch offline.', fr: 'La première connexion nécessite Internet. Ensuite, l’app fonctionne hors ligne.', en: 'The first sign-in needs internet. After that the app works offline.' },
   'auth.short': { de: 'Das Passwort braucht mindestens 8 Zeichen.', fr: 'Le mot de passe doit contenir au moins 8 caractères.', en: 'Password needs at least 8 characters.' },
   'auth.wrong': { de: 'E-Mail oder Passwort stimmt nicht.', fr: 'E-mail ou mot de passe incorrect.', en: 'Wrong email or password.' },
+  'anim.play': { de: 'Abspielen', fr: 'Lire', en: 'Play' },
+  'anim.pause': { de: 'Pause', fr: 'Pause', en: 'Pause' },
+  'anim.step': { de: 'Schritt', fr: 'Étape', en: 'Step' },
+  'anim.duration': { de: 'Dauer', fr: 'Durée', en: 'Duration' },
+  'anim.loop': { de: 'Schleife', fr: 'Boucle', en: 'Loop' },
+  'anim.deleteStep': { de: 'Schritt löschen', fr: 'Supprimer l’étape', en: 'Delete step' },
+  'anim.confirmDelete': { de: 'Schritt {n} löschen?', fr: 'Supprimer l’étape {n} ?', en: 'Delete step {n}?' },
+  'anim.visible': { de: 'In Schritt {n} sichtbar', fr: 'Visible à l’étape {n}', en: 'Visible in step {n}' },
+  'anim.hint': { de: 'Für eine Animation: „+ Schritt“ tippen und die Spielerinnen neu aufstellen.', fr: 'Pour une animation : touchez « + Étape » et replacez les joueuses.', en: 'For an animation: tap “+ Step” and reposition the players.' },
+  'exp.button': { de: 'Export', fr: 'Exporter', en: 'Export' },
+  'exp.png': { de: 'Bild (PNG)', fr: 'Image (PNG)', en: 'Image (PNG)' },
+  'exp.mp4': { de: 'Video (MP4)', fr: 'Vidéo (MP4)', en: 'Video (MP4)' },
+  'exp.gif': { de: 'GIF', fr: 'GIF', en: 'GIF' },
+  'exp.onlyAnim': { de: 'Video und GIF gibt es für Animationen (ab 2 Schritten).', fr: 'Vidéo et GIF : pour les animations (2 étapes min.).', en: 'Video and GIF are for animations (2+ steps).' },
+  'exp.noVideo': { de: 'Dieses Gerät/dieser Browser kann leider kein MP4 erzeugen. Bitte GIF verwenden oder Chrome/Edge/aktuelles Safari nutzen.', fr: 'Cet appareil ne peut pas créer de MP4. Utilisez le GIF ou Chrome/Edge/Safari récent.', en: 'This device/browser cannot create MP4. Use GIF or a recent Chrome/Edge/Safari.' },
+  'exp.failed': { de: 'Export fehlgeschlagen:', fr: 'Échec de l’export :', en: 'Export failed:' },
 } as const
 
 export type TextKey = keyof typeof texts

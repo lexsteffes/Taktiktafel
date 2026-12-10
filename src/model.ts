@@ -3,6 +3,7 @@
 
 import type { ViewId } from './pitch/geometry'
 import type { Direction, LookId, Orientation } from './pitch/Pitch'
+import type { Step } from './anim/timeline'
 
 export type ObjKind =
   | 'player' | 'ball'
@@ -34,6 +35,8 @@ export interface BoardObject {
   opacity?: number   // Deckkraft der Zonenfläche
   border?: 'solid' | 'dashed' | 'none'
   src?: string       // mit welchem Werkzeug erstellt (z. B. teamA) – für die gemerkte Farbe
+  hidden?: boolean   // in diesem Schritt ausgeblendet (Animation)
+  fade?: number      // nur beim Anzeigen: Deckkraft beim Ein-/Ausblenden
 }
 
 export interface BoardDoc {
@@ -43,6 +46,9 @@ export interface BoardDoc {
   look: LookId
   globalSize: number         // Größe aller Spielsteine und Materialien zusammen
   objects: BoardObject[]
+  steps?: Step[]             // Animation: Positionen je Schritt (leer = normale Grafik)
+  loop?: boolean             // Animation endlos wiederholen
+  speed?: number             // Abspieltempo (1 = normal)
 }
 
 // 16 Farben zur Auswahl (+ eigene Farbe über den Farbwähler)
@@ -131,3 +137,13 @@ export function centerOf(o: BoardObject): Pt {
 export const EMPTY_DOC: BoardDoc = {
   view: 'half', orientation: 'landscape', direction: 'up', look: 'across', globalSize: 1, objects: [],
 }
+
+// Zeichenreihenfolge: Zonen unten, dann Linien, Tore/Leitern, Spielsteine, Ball oben
+export function layerOf(o: BoardObject): number {
+  if (o.kind === 'zone') return 0
+  if (o.kind === 'line') return 1
+  if (o.kind === 'goal' || o.kind === 'minigoal' || o.kind === 'ladder') return 2
+  if (o.kind === 'ball') return 4
+  return 3
+}
+export const byLayer = (objs: BoardObject[]) => [...objs].sort((a, b) => layerOf(a) - layerOf(b))

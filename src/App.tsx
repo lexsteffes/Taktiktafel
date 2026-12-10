@@ -93,7 +93,9 @@ export default function App() {
 function EditorPage({ id, lang, setLang, badge }: { id: string; lang: Lang; setLang: (l: Lang) => void; badge: React.ReactNode }) {
   const [row, setRow] = useState<BoardRow | null | undefined>(undefined)
   useEffect(() => { db.boards.get(id).then((r) => setRow(r ?? null)) }, [id])
-  const onSave = useCallback((data: BoardDoc) => { updateBoard(id, { data }).then(() => scheduleSync()) }, [id])
+  const onSave = useCallback((data: BoardDoc) => {
+    updateBoard(id, { data, kind: (data.steps?.length ?? 0) > 1 ? 'animation' : 'graphic' }).then(() => scheduleSync())
+  }, [id])
   const onRename = useCallback((title: string) => { updateBoard(id, { title }).then(() => scheduleSync()) }, [id])
   const back = () => { window.location.hash = '' }
 
