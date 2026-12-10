@@ -218,6 +218,8 @@ const texts = {
   'kit.keeper': { de: 'Torhüterin', fr: 'Gardienne', en: 'Keeper' },
   'kit.keeperNumber': { de: 'Nummer TW', fr: 'Numéro gardienne', en: 'Keeper number' },
   'kit.choose': { de: 'Trikotsatz', fr: 'Jeu de maillots', en: 'Kit' },
+  'link.swapIn': { de: 'Spielerin auf „{role}“', fr: 'Joueuse au poste « {role} »', en: 'Player in “{role}”' },
+  'link.swapHint': { de: 'Gilt in ALLEN Grafiken und Animationen mit dem Playbook „{book}“. ⇄ = hat schon eine andere Rolle (die beiden tauschen).', fr: 'S’applique à TOUS les schémas du playbook « {book} ». ⇄ = a déjà un autre rôle (échange).', en: 'Applies to ALL graphics using playbook “{book}”. ⇄ = already has another role (they swap).' },
 } as const
 
 export type TextKey = keyof typeof texts

@@ -363,3 +363,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 .mini.on { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mini-swatches input[type='color'] { width: 30px; height: 24px; border: 1px solid var(--border); border-radius: 6px; padding: 0; background: none; }
 @media (max-width: 900px) { .tabs.inline.three { width: auto; } .team-form { grid-template-columns: 1fr; } }
+
+.role-swap { background: #FFF4E0; border-radius: 10px; padding: 10px; }
+.role-swap select { background: #fff; }

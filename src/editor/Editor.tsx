@@ -8,7 +8,8 @@ import { t, type Lang, type TextKey } from '../i18n'
 import { BoardItem, type HandleKind } from '../board/Objects'
 import { useHistory } from '../board/useHistory'
 import { DEFAULT_KITS, type KitId } from '../model'
-import { db, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow } from '../data/db'
+import { db, saveRole, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow } from '../data/db'
+import { scheduleSync } from '../data/sync'
 import { kitColors } from '../team/TeamPage'
 import { useLive } from '../data/useLive'
 import { makeRoster, resolve } from '../data/roster'
@@ -791,6 +792,28 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                           </select>
                         </label>
                       )}
+                      {single?.kind === 'player' && single.roleId && (() => {
+                        const role = allRoles.find((r) => r.id === single.roleId)
+                        if (!role) return null
+                        const book = books.find((b) => b.id === role.playbook_id)
+                        const used = new Set(allRoles.filter((r) => r.playbook_id === role.playbook_id && r.id !== role.id && r.player_id).map((r) => r.player_id))
+                        return (
+                          <label className="field role-swap">{T('link.swapIn', { role: role.label })}
+                            <select value={role.player_id ?? ''} onChange={async (e) => {
+                              const pid = e.target.value || null
+                              // Hat die gewählte Spielerin schon eine andere Rolle? Dann tauschen die beiden.
+                              const other = pid ? allRoles.find((r) => r.playbook_id === role.playbook_id && r.player_id === pid && r.id !== role.id) : undefined
+                              if (other) await saveRole({ id: other.id, player_id: role.player_id })
+                              await saveRole({ id: role.id, player_id: pid })
+                              scheduleSync(500)
+                            }}>
+                              <option value="">–</option>
+                              {squad.map((p) => <option key={p.id} value={p.id}>{p.number != null ? p.number + ' · ' : ''}{p.name}{used.has(p.id) ? ' ⇄' : ''}</option>)}
+                            </select>
+                            <span className="hint small-top">{T('link.swapHint', { book: book?.name ?? '' })}</span>
+                          </label>
+                        )
+                      })()}
                       {single?.kind === 'player' && (single.roleId || single.playerId) && (
                         <>
                           <p className="hint small-top">{T('link.linkedTo')}</p>
