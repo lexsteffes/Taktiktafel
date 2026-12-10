@@ -33,6 +33,7 @@ export interface BoardObject {
   zoneShape?: ZoneShape
   opacity?: number   // Deckkraft der Zonenfläche
   border?: 'solid' | 'dashed' | 'none'
+  src?: string       // mit welchem Werkzeug erstellt (z. B. teamA) – für die gemerkte Farbe
 }
 
 export interface BoardDoc {
@@ -95,12 +96,12 @@ export function newId(): string {
   return Date.now().toString(36) + '-' + counter.toString(36) + '-' + Math.random().toString(36).slice(2, 6)
 }
 
-export function makeObject(tool: PlaceTool, x: number, y: number, size = 1): BoardObject {
-  const color = DEFAULT_COLOR[tool]
+export function makeObject(tool: PlaceTool, x: number, y: number, size = 1, colorOverride?: string): BoardObject {
+  const color = colorOverride ?? DEFAULT_COLOR[tool]
   if (tool === 'teamA' || tool === 'teamB' || tool === 'keeper') {
-    return { id: newId(), kind: 'player', x, y, size, rotation: 0, color, number: '', name: '', shape: 'circle' }
+    return { id: newId(), kind: 'player', x, y, size, rotation: 0, color, number: '', name: '', shape: 'circle', src: tool }
   }
-  return { id: newId(), kind: tool, x, y, size, rotation: 0, color }
+  return { id: newId(), kind: tool, x, y, size, rotation: 0, color, src: tool }
 }
 
 export function makeDrawing(tool: DrawTool, p: Pt): BoardObject {

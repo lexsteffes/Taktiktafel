@@ -68,6 +68,19 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem('taktiktafel.groessen') || '{}') } catch { return {} }
   })
   useEffect(() => { try { localStorage.setItem('taktiktafel.groessen', JSON.stringify(lastSize)) } catch { /* egal */ } }, [lastSize])
+  // Zuletzt gewählte Farbe je Werkzeug (Team A, Hütchen, Pfeil …)
+  const [lastColor, setLastColor] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(localStorage.getItem('taktiktafel.farben') || '{}') } catch { return {} }
+  })
+  useEffect(() => { try { localStorage.setItem('taktiktafel.farben', JSON.stringify(lastColor)) } catch { /* egal */ } }, [lastColor])
+  const colorOf = (key: string) => lastColor[key] ?? DEFAULT_COLOR[key]
+  const setColor = (c: string, live = false) => {
+    const fn = (o: BoardObject) => ({ ...o, color: c })
+    if (live) slider.live(fn); else update(fn)
+    const next = { ...lastColor }
+    latest.current.objects.filter((o) => selected.includes(o.id)).forEach((o) => { next[o.src ?? o.kind] = c })
+    setLastColor(next)
+  }
   const rememberSizes = () => {
     const next = { ...lastSize }
     latest.current.objects.filter((o) => selected.includes(o.id) && o.kind !== 'zone').forEach((o) => { next[o.kind] = o.size })
@@ -129,7 +142,8 @@ export default function App() {
     setFlyout(null)
     const p = toPitch(e)
     if (tool.includes(':')) {
-      const obj = { ...makeDrawing(tool as DrawTool, p), size: tool.startsWith('line:') ? lastSize.line ?? 1 : 1 }
+      const base = makeDrawing(tool as DrawTool, p)
+      const obj = { ...base, size: tool.startsWith('line:') ? lastSize.line ?? 1 : 1, color: colorOf(base.kind) }
       gesture.current = { type: 'draw', before: latest.current, id: obj.id }
       preview(replaceObjects([...latest.current.objects, obj]))
       setSelected([obj.id])
@@ -138,7 +152,7 @@ export default function App() {
     }
     if (tool !== 'select') {
       const kind = tool === 'teamA' || tool === 'teamB' || tool === 'keeper' ? 'player' : tool
-      const obj = makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1)
+      const obj = makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1, colorOf(tool))
       commit(replaceObjects([...latest.current.objects, obj]))
       setSelected([obj.id])
       return
@@ -321,7 +335,7 @@ export default function App() {
           </RailBtn>
           {(['teamA', 'teamB', 'keeper'] as const).map((key) => (
             <RailBtn key={key} on={tool === key} label={T(`tool.${key}`)} onClick={() => chooseTool(key)}>
-              <span className="dot" style={{ background: DEFAULT_COLOR[key] }} />
+              <span className="dot" style={{ background: colorOf(key) }} />
             </RailBtn>
           ))}
           <RailBtn on={tool === 'ball'} label={T('tool.ball')} onClick={() => chooseTool('ball')}><Preview kind="ball" /></RailBtn>
@@ -334,7 +348,7 @@ export default function App() {
               <div className="flyout">
                 {MATERIAL.map((m) => (
                   <button key={m} className={'flyout-item' + (tool === m ? ' on' : '')} onClick={() => chooseTool(m as PlaceTool)}>
-                    <Preview kind={m} /><span>{T(`mat.${m}` as TextKey)}</span>
+                    <Preview kind={m} color={colorOf(m)} /><span>{T(`mat.${m}` as TextKey)}</span>
                   </button>
                 ))}
               </div>
@@ -438,11 +452,11 @@ export default function App() {
                   <Field label={T('label.color')}>
                     <div className="swatches">
                       {COLORS.map((c) => (
-                        <button key={c} className={'color' + (sel.every((o) => o.color === c) ? ' on' : '')} style={{ background: c }} aria-label={c} onClick={() => update((o) => ({ ...o, color: c }))} />
+                        <button key={c} className={'color' + (sel.every((o) => o.color === c) ? ' on' : '')} style={{ background: c }} aria-label={c} onClick={() => setColor(c)} />
                       ))}
                     </div>
                     <label className="custom-color">
-                      <input type="color" value={sel[0].color.startsWith('#') ? sel[0].color : '#ffffff'} onChange={(e) => slider.live((o) => ({ ...o, color: e.target.value }))} onBlur={slider.end} />
+                      <input type="color" value={sel[0].color.startsWith('#') ? sel[0].color : '#ffffff'} onChange={(e) => setColor(e.target.value, true)} onBlur={slider.end} />
                       <span>{T('label.customColor')}</span>
                     </label>
                   </Field>
@@ -643,8 +657,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 // Kleine Vorschau eines Objekts für Menüs
-function Preview({ kind }: { kind: ObjKind }) {
-  const obj: BoardObject = { id: 'p-' + kind, kind, x: 0, y: 0, size: 1, rotation: 0, color: DEFAULT_COLOR[kind] ?? '#fff' }
+function Preview({ kind, color }: { kind: ObjKind; color?: string }) {
+  const obj: BoardObject = { id: 'p-' + kind, kind, x: 0, y: 0, size: 1, rotation: 0, color: color ?? DEFAULT_COLOR[kind] ?? '#fff' }
   const box = kind === 'goal' ? '-1 -4.5 4.5 9' : kind === 'minigoal' ? '-0.8 -1.6 2.6 3.2' : kind === 'ladder' ? '-2.4 -2.4 4.8 4.8'
     : kind === 'dummy' || kind === 'hurdle' ? '-1.6 -1.6 3.2 3.2' : '-1 -1 2 2'
   const dark = kind === 'goal' || kind === 'minigoal' || kind === 'ring' || kind === 'disc'
