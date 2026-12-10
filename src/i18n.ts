@@ -164,6 +164,12 @@ const texts = {
   'vis.all': { de: 'In allen Schritten', fr: 'Toutes les étapes', en: 'All steps' },
   'anim.reset': { de: 'Alle Schritte löschen', fr: 'Supprimer toutes les étapes', en: 'Delete all steps' },
   'anim.confirmReset': { de: 'Alle Schritte löschen und nur die Ausgangsgrafik (Schritt 1) behalten?', fr: 'Supprimer toutes les étapes et ne garder que le schéma de départ (étape 1) ?', en: 'Delete all steps and keep only the starting graphic (step 1)?' },
+  'tool.text': { de: 'Text', fr: 'Texte', en: 'Text' },
+  'label.text': { de: 'Text', fr: 'Texte', en: 'Text' },
+  'label.textBg': { de: 'Hintergrund', fr: 'Fond', en: 'Background' },
+  'bg.dark': { de: 'Dunkel', fr: 'Sombre', en: 'Dark' },
+  'bg.light': { de: 'Hell', fr: 'Clair', en: 'Light' },
+  'bg.none': { de: 'Ohne', fr: 'Aucun', en: 'None' },
 } as const
 
 export type TextKey = keyof typeof texts

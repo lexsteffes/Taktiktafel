@@ -69,6 +69,7 @@ function rotateHandleDistance(o: BoardObject): number | null {
     case 'ladder': return 1.4
     case 'goal': return 5.2
     case 'minigoal': return 2.1
+    case 'text': return textLines(o).length * 1.0 + 1.8
     default: return null
   }
 }
@@ -122,6 +123,8 @@ function Shape({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
     case 'goal':
     case 'minigoal':
       return <Goal big={obj.kind === 'goal'} color={c} />
+    case 'text':
+      return <TextBox obj={obj} />
     default:
       return null
   }
@@ -241,6 +244,34 @@ function FlatDisc({ id, c }: { id: string; c: string }) {
   )
 }
 
+// Textfeld: mehrere Zeilen, optional mit Hintergrund
+const textLines = (o: BoardObject) => (o.text ?? '').split('\n')
+function textBox(o: BoardObject) {
+  const lines = textLines(o)
+  const fs = 1.5, lh = fs * 1.3
+  const maxLen = Math.max(1, ...lines.map((l) => l.length))
+  const w = maxLen * fs * 0.58 + 1.2, h = lines.length * lh + 0.7
+  return { lines, fs, lh, w, h }
+}
+function TextBox({ obj }: { obj: BoardObject }) {
+  const { lines, fs, lh, w, h } = textBox(obj)
+  const bg = obj.textBg ?? 'dark'
+  return (
+    <g>
+      {bg !== 'none'
+        ? <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={0.45} fill={bg === 'dark' ? 'rgba(20,24,30,0.78)' : 'rgba(255,255,255,0.9)'} />
+        : <rect x={-w / 2} y={-h / 2} width={w} height={h} fill="transparent" />}
+      <text textAnchor="middle" fill={bg === 'light' && obj.color.toUpperCase() === '#FFFFFF' ? '#1A1D21' : obj.color} fontSize={fs} fontWeight={600} fontFamily="Inter, system-ui, sans-serif"
+        stroke={bg === 'none' ? 'rgba(0,0,0,0.45)' : undefined} strokeWidth={bg === 'none' ? 0.18 : undefined} paintOrder="stroke"
+        style={{ userSelect: 'none' }}>
+        {lines.map((l, i) => (
+          <tspan key={i} x={0} y={-((lines.length - 1) * lh) / 2 + i * lh} dominantBaseline="central">{l || ' '}</tspan>
+        ))}
+      </text>
+    </g>
+  )
+}
+
 const SHIRT = 'M-0.55 -1.32 L-1.45 -0.9 L-1.1 -0.05 L-0.78 -0.2 L-0.78 1.3 Q0 1.42 0.78 1.3 L0.78 -0.2 L1.1 -0.05 L1.45 -0.9 L0.55 -1.32 Q0 -0.95 -0.55 -1.32 Z'
 
 function Ball() {
@@ -290,6 +321,10 @@ function Highlight({ obj }: { obj: BoardObject }) {
     return <rect x={-0.6} y={-w / 2 - 0.6} width={d + 1.2} height={w + 1.2} rx={0.4} strokeWidth={0.12} {...st} pointerEvents="none" />
   }
   if (obj.kind === 'ladder') return <rect x={-2.4} y={-0.7} width={4.8} height={1.4} rx={0.3} strokeWidth={0.1} {...st} pointerEvents="none" />
+  if (obj.kind === 'text') {
+    const { w, h } = textBox(obj)
+    return <rect x={-w / 2 - 0.3} y={-h / 2 - 0.3} width={w + 0.6} height={h + 0.6} rx={0.5} strokeWidth={0.1} {...st} pointerEvents="none" />
+  }
   if (obj.kind === 'dummy' || obj.kind === 'hurdle') return <rect x={-1.5} y={-0.75} width={3} height={1.5} rx={0.5} strokeWidth={0.12} {...st} pointerEvents="none" />
   const r = obj.kind === 'player' ? 1.85 : 1.05
   return <circle r={r} strokeWidth={0.16} {...st} pointerEvents="none" />

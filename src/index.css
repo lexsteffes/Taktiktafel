@@ -304,3 +304,5 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 
 .vis-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: -6px; }
 .vis-grid .chip { font-size: 12px; min-height: 36px; }
+
+.field textarea { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: 500 15px Inter, system-ui, sans-serif; resize: vertical; width: 100%; }

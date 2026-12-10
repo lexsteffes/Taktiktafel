@@ -8,7 +8,7 @@ import type { Step } from './anim/timeline'
 export type ObjKind =
   | 'player' | 'ball'
   | 'cone' | 'disc' | 'pole' | 'dummy' | 'ring' | 'hurdle' | 'ladder' | 'goal' | 'minigoal'
-  | 'line' | 'zone'
+  | 'line' | 'zone' | 'text'
 
 export type Shape = 'circle' | 'triangle' | 'shirt' | 'photo' | 'vision'
 export type LineStyle = 'run' | 'pass' | 'dribble' | 'shot' | 'line'
@@ -34,6 +34,8 @@ export interface BoardObject {
   zoneShape?: ZoneShape
   opacity?: number   // Deckkraft der Zonenfläche
   border?: 'solid' | 'dashed' | 'none'
+  text?: string      // Inhalt eines Textfelds (Zeilenumbrüche erlaubt)
+  textBg?: 'none' | 'dark' | 'light' // Hintergrund des Textfelds
   src?: string       // mit welchem Werkzeug erstellt (z. B. teamA) – für die gemerkte Farbe
   hidden?: boolean   // in diesem Schritt ausgeblendet (Animation)
   fade?: number      // nur beim Anzeigen: Deckkraft beim Ein-/Ausblenden
@@ -88,12 +90,12 @@ export const DEFAULT_COLOR: Record<string, string> = {
   teamA: '#D93A40', teamB: '#5BB8F0', keeper: '#F2C230',
   ball: '#FFFFFF', cone: '#FF8A1F', disc: '#F2C230', pole: '#F2C230', dummy: '#2F6FEB',
   ring: '#3DCB7A', hurdle: '#FF8A1F', ladder: '#F2C230', goal: '#FFFFFF', minigoal: '#FFFFFF',
-  line: '#FFFFFF', zone: '#FFB020',
+  line: '#FFFFFF', zone: '#FFB020', text: '#FFFFFF',
 }
 
 // Objekte, die man drehen kann
 export function isRotatable(o: BoardObject): boolean {
-  return ['dummy', 'goal', 'minigoal', 'ladder', 'hurdle'].includes(o.kind) || (o.kind === 'player' && o.shape === 'vision')
+  return ['dummy', 'goal', 'minigoal', 'ladder', 'hurdle', 'text'].includes(o.kind) || (o.kind === 'player' && o.shape === 'vision')
 }
 
 let counter = 0
@@ -107,6 +109,7 @@ export function makeObject(tool: PlaceTool, x: number, y: number, size = 1, colo
   if (tool === 'teamA' || tool === 'teamB' || tool === 'keeper') {
     return { id: newId(), kind: 'player', x, y, size, rotation: 0, color, number: '', name: '', shape: 'circle', src: tool }
   }
+  if (tool === 'text') return { id: newId(), kind: 'text', x, y, size, rotation: 0, color, src: tool, text: 'Text', textBg: 'dark' }
   return { id: newId(), kind: tool, x, y, size, rotation: 0, color, src: tool }
 }
 
@@ -144,6 +147,7 @@ export function layerOf(o: BoardObject): number {
   if (o.kind === 'line') return 1
   if (o.kind === 'goal' || o.kind === 'minigoal' || o.kind === 'ladder') return 2
   if (o.kind === 'ball') return 4
+  if (o.kind === 'text') return 5
   return 3
 }
 export const byLayer = (objs: BoardObject[]) => [...objs].sort((a, b) => layerOf(a) - layerOf(b))

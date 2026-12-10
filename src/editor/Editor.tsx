@@ -114,6 +114,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   // Gradanzeige beim Zeichnen einer Linie
   const [measure, setMeasure] = useState<null | { x: number; y: number; text: string }>(null)
   const photoInput = useRef<HTMLInputElement>(null)
+  const textInput = useRef<HTMLTextAreaElement>(null)
   type Gesture =
     | { type: 'move'; start: Pt; before: BoardDoc; ids: string[]; moved: boolean }
     | { type: 'draw'; before: BoardDoc; id: string }
@@ -215,6 +216,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       const obj = { ...makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1, colorOf(tool)), rotation: lastRot[tool] ?? 0 }
       commit(replaceObjects([...objsOf(latest.current), obj]))
       setSelected([obj.id])
+      if (obj.kind === 'text') { setTool('select'); setTimeout(() => textInput.current?.select(), 50) }
       return
     }
     if (!e.shiftKey && !multi) setSelected([])
@@ -419,6 +421,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const players = sel.filter((o) => o.kind === 'player')
   const lines = sel.filter((o) => o.kind === 'line')
   const zones = sel.filter((o) => o.kind === 'zone')
+  const texts = sel.filter((o) => o.kind === 'text')
   const tokens = sel.filter((o) => o.kind !== 'line' && o.kind !== 'zone')
   const single = sel.length === 1 ? sel[0] : null
   const rotatables = sel.filter(isRotatable)
@@ -569,6 +572,9 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
               </div>
             )}
           </div>
+          <RailBtn on={tool === 'text'} label={T('tool.text')} onClick={() => chooseTool('text')}>
+            <svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 5V3.5h12V5M10 3.5v13M7.5 16.5h5" /></svg>
+          </RailBtn>
         </nav>
 
         {/* ---------- Spielfeld ---------- */}
@@ -722,6 +728,23 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                           </label>
                         </div>
                       )}
+                    </>
+                  )}
+
+                  {texts.length > 0 && (
+                    <>
+                      {single?.kind === 'text' && (
+                        <label className="field">{T('label.text')}
+                          <textarea ref={textInput} rows={3} value={single.text ?? ''} onChange={(e) => update((o) => ({ ...o, text: e.target.value }))} />
+                        </label>
+                      )}
+                      <Field label={T('label.textBg')}>
+                        <div className="segmented three">
+                          {(['dark', 'light', 'none'] as const).map((b) => (
+                            <button key={b} className={texts.every((x) => (x.textBg ?? 'dark') === b) ? 'on' : ''} onClick={() => update((o) => (o.kind === 'text' ? { ...o, textBg: b } : o))}>{T(`bg.${b}`)}</button>
+                          ))}
+                        </div>
+                      </Field>
                     </>
                   )}
 
