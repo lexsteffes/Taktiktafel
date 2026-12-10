@@ -158,6 +158,10 @@ const texts = {
   'exp.share': { de: 'Teilen / Sichern', fr: 'Partager / Enregistrer', en: 'Share / Save' },
   'exp.download': { de: 'Herunterladen', fr: 'Télécharger', en: 'Download' },
   'exp.close': { de: 'Schließen', fr: 'Fermer', en: 'Close' },
+  'vis.only': { de: 'Nur in diesem Schritt', fr: 'Seulement cette étape', en: 'Only this step' },
+  'vis.from': { de: 'Ab hier bis Ende', fr: 'D’ici à la fin', en: 'From here on' },
+  'vis.until': { de: 'Von Anfang bis hier', fr: 'Du début à ici', en: 'From start to here' },
+  'vis.all': { de: 'In allen Schritten', fr: 'Toutes les étapes', en: 'All steps' },
 } as const
 
 export type TextKey = keyof typeof texts

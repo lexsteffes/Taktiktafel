@@ -301,3 +301,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 
 .toast { animation: toastIn 0.2s ease-out; }
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+.vis-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: -6px; }
+.vis-grid .chip { font-size: 12px; min-height: 36px; }

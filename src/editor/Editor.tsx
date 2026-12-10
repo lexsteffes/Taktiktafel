@@ -7,7 +7,7 @@ import type { ViewId } from '../pitch/geometry'
 import { t, type Lang, type TextKey } from '../i18n'
 import { BoardItem, type HandleKind } from '../board/Objects'
 import { useHistory } from '../board/useHistory'
-import { addStep, applyEdit, deleteStep, frameAt, setStepDur, totalDuration, viewObjects } from '../anim/timeline'
+import { addStep, applyEdit, deleteStep, frameAt, setStepDur, setVisibility, totalDuration, viewObjects, type VisMode } from '../anim/timeline'
 import { canExportVideo, canShareFile, downloadFile, exportGIF, exportPNG, exportVideo, shareFile, type ExportResult } from '../export/exporter'
 import {
   COLORS, DEFAULT_COLOR, centerOf, isRotatable, makeDrawing, makeObject, moveObj, newId,
@@ -773,6 +773,13 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                       <input type="checkbox" checked={sel.every((o) => !o.hidden)} onChange={(e) => update((o) => ({ ...o, hidden: !e.target.checked }))} />
                       <span>{T('anim.visible', { n: step + 1 })}</span>
                     </label>
+                  )}
+                  {isAnim && (
+                    <div className="vis-grid">
+                      {(['only', 'from', 'until', 'all'] as VisMode[]).map((m) => (
+                        <button key={m} className="chip" onClick={() => commit(setVisibility(latest.current, selected, stepRef.current, m))}>{T(`vis.${m}`)}</button>
+                      ))}
+                    </div>
                   )}
                   <div className="segmented two">
                     <button onClick={duplicateSelected}>{T('action.duplicate')}</button>

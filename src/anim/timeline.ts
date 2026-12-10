@@ -195,3 +195,16 @@ export function frameAt(doc: BoardDoc, t: number, speed = 1): BoardObject[] {
   }
   return out
 }
+
+// Sichtbarkeit über mehrere Schritte auf einmal festlegen
+export type VisMode = 'only' | 'from' | 'all' | 'until'
+export function setVisibility(doc: BoardDoc, ids: string[], k: number, mode: VisMode): BoardDoc {
+  if (!doc.steps) return doc
+  const steps = doc.steps.map((s, i) => {
+    const visible = mode === 'only' ? i === k : mode === 'from' ? i >= k : mode === 'until' ? i <= k : true
+    const o = { ...s.o }
+    for (const id of ids) if (o[id]) o[id] = { ...o[id], hidden: !visible }
+    return { ...s, o }
+  })
+  return { ...doc, steps }
+}
