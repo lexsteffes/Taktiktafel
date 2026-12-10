@@ -14,6 +14,7 @@ export type SyncState = 'idle' | 'syncing' | 'offline' | 'error'
 type Listener = (s: SyncState) => void
 
 let state: SyncState = 'idle'
+export let lastError = ''
 const listeners = new Set<Listener>()
 export function onSyncState(fn: Listener) { listeners.add(fn); fn(state); return () => { listeners.delete(fn) } }
 function setState(s: SyncState) { state = s; listeners.forEach((fn) => fn(s)) }
@@ -55,9 +56,12 @@ async function syncOnce() {
       id: r.id, folder_id: r.folder_id, playbook_id: r.playbook_id, title: r.title, kind: r.kind,
       data: r.data, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
     }))
+    lastError = ''
     setState('idle')
   } catch (err) {
     console.warn('Abgleich fehlgeschlagen', err)
+    const e = err as { message?: string; code?: string; details?: string; hint?: string }
+    lastError = [e.message, e.code, e.details, e.hint].filter(Boolean).join(' | ') || String(err)
     setState(navigator.onLine ? 'error' : 'offline')
   }
 }

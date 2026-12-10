@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './lib/supabase'
 import { db, clearLocal, createBoard, updateBoard, type BoardRow } from './data/db'
-import { onSyncState, resetSyncMarks, scheduleSync, startAutoSync, syncNow, type SyncState } from './data/sync'
+import { lastError, onSyncState, resetSyncMarks, scheduleSync, startAutoSync, syncNow, type SyncState } from './data/sync'
 import { t, type Lang } from './i18n'
 import { Login } from './auth/Login'
 import { Library } from './library/Library'
@@ -116,7 +116,8 @@ function EditorPage({ id, lang, setLang, badge }: { id: string; lang: Lang; setL
 
 function SyncBadge({ state, lang }: { state: SyncState; lang: Lang }) {
   return (
-    <span className={'sync sync-' + state} title={t(`sync.${state}`, lang)}>
+    <span className={'sync sync-' + state} title={t(`sync.${state}`, lang)} role="button" tabIndex={0}
+      onClick={() => { if (state === 'error') window.alert(lastError); else syncNow() }}>
       <span className="sync-dot" />
       <span className="sync-text">{t(`sync.${state}`, lang)}</span>
     </span>

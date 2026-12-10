@@ -270,3 +270,5 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
   .lib-side { width: auto; max-height: 40%; border-right: 0; border-bottom: 1px solid var(--border); }
   .lib-main { padding: 18px; }
 }
+
+.sync { cursor: pointer; }
