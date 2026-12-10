@@ -2,7 +2,7 @@
 // Vorteil von SVG: bleibt bei jeder Größe scharf, lässt sich als Bild/PDF
 // exportieren und Spielerinnen können später einfach "darauf" gelegt werden.
 
-import { useId, type ReactNode } from 'react'
+import { useId, type ReactNode, type Ref, type SVGProps } from 'react'
 import { viewDef, type PitchSize, type ViewId } from './geometry'
 
 export type Orientation = 'landscape' | 'portrait'
@@ -25,12 +25,16 @@ interface Props {
   view: ViewId
   orientation: Orientation
   look: LookId
-  children?: ReactNode // alles, was auf dem Feld liegt (Spielerinnen, Pfeile …), in Metern
+  // alles, was auf dem Feld liegt (Spielerinnen, Pfeile …), in Metern.
+  // u = Grundgröße für Spielsteine, passend zum sichtbaren Ausschnitt
+  children?: (ctx: { u: number; portrait: boolean }) => ReactNode
+  groupRef?: Ref<SVGGElement>       // für die Umrechnung Bildschirm -> Meter
+  svgProps?: SVGProps<SVGSVGElement> // z. B. Finger-/Maus-Ereignisse
 }
 
 const MARGIN = 3 // Rand um das Feld in Metern
 
-export function Pitch({ view, orientation, look, children }: Props) {
+export function Pitch({ view, orientation, look, children, groupRef, svgProps }: Props) {
   const uid = useId().replace(/:/g, '')
   const { size, viewport: vp } = viewDef(view)
   const L = size ? size.length : vp.x1
@@ -53,7 +57,8 @@ export function Pitch({ view, orientation, look, children }: Props) {
       width="100%"
       height="100%"
       preserveAspectRatio="xMidYMid meet"
-      style={{ display: 'block' }}
+      style={{ display: 'block', touchAction: 'none' }}
+      {...svgProps}
     >
       <defs>
         <radialGradient id={`glow-${uid}`} cx="50%" cy="40%" r="75%">
@@ -71,10 +76,10 @@ export function Pitch({ view, orientation, look, children }: Props) {
       </defs>
 
       <g clipPath={`url(#clip-${uid})`}>
-      <g transform={transform}>
+      <g transform={transform} ref={groupRef}>
         <Grass look={look} L={L} W={W} uid={uid} />
         {size && <Lines size={size} color={colors.line} />}
-        {children}
+        {children?.({ u: Math.max(box.w, box.h) / 62, portrait })}
       </g>
 
       {colors.glow && (
