@@ -154,6 +154,10 @@ const texts = {
   'exp.onlyAnim': { de: 'Video und GIF gibt es für Animationen (ab 2 Schritten).', fr: 'Vidéo et GIF : pour les animations (2 étapes min.).', en: 'Video and GIF are for animations (2+ steps).' },
   'exp.noVideo': { de: 'Dieses Gerät/dieser Browser kann leider kein MP4 erzeugen. Bitte GIF verwenden oder Chrome/Edge/aktuelles Safari nutzen.', fr: 'Cet appareil ne peut pas créer de MP4. Utilisez le GIF ou Chrome/Edge/Safari récent.', en: 'This device/browser cannot create MP4. Use GIF or a recent Chrome/Edge/Safari.' },
   'exp.failed': { de: 'Export fehlgeschlagen:', fr: 'Échec de l’export :', en: 'Export failed:' },
+  'exp.ready': { de: 'Fertig:', fr: 'Prêt :', en: 'Ready:' },
+  'exp.share': { de: 'Teilen / Sichern', fr: 'Partager / Enregistrer', en: 'Share / Save' },
+  'exp.download': { de: 'Herunterladen', fr: 'Télécharger', en: 'Download' },
+  'exp.close': { de: 'Schließen', fr: 'Fermer', en: 'Close' },
 } as const
 
 export type TextKey = keyof typeof texts

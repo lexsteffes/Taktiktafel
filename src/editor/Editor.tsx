@@ -8,7 +8,7 @@ import { t, type Lang, type TextKey } from '../i18n'
 import { BoardItem, type HandleKind } from '../board/Objects'
 import { useHistory } from '../board/useHistory'
 import { addStep, applyEdit, deleteStep, frameAt, setStepDur, totalDuration, viewObjects } from '../anim/timeline'
-import { canExportVideo, exportGIF, exportPNG, exportVideo } from '../export/exporter'
+import { canExportVideo, canShareFile, downloadFile, exportGIF, exportPNG, exportVideo, shareFile, type ExportResult } from '../export/exporter'
 import {
   COLORS, DEFAULT_COLOR, centerOf, isRotatable, makeDrawing, makeObject, moveObj, newId,
   type BoardDoc, type BoardObject, type DrawTool, type LineStyle, type ObjKind, type PlaceTool, type Pt, type Shape, type ZoneShape,
@@ -70,8 +70,10 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const [playing, setPlaying] = useState(false)
   const [playT, setPlayT] = useState(0)
   const [exportMenu, setExportMenu] = useState(false)
-  const [exporting, setExporting] = useState<null | { label: string; p: number }>(null)
+  const [exporting, setExporting] = useState<null | { label: string; p: number; result?: ExportResult; error?: string }>(null)
   const objsOf = (d: BoardDoc) => viewObjects(d, stepRef.current)
+  // Kurzer Hinweis (verschwindet nach 2,5 s, damit er nichts auf dem Feld verdeckt)
+  const [toast, setToast] = useState<string | null>(null)
   const [marquee, setMarquee] = useState<null | { x0: number; y0: number; x1: number; y1: number }>(null)
   // Zuletzt eingestellte Größe je Objektart – neue Objekte übernehmen sie
   const [lastSize, setLastSize] = useState<Record<string, number>>(() => {
@@ -358,13 +360,14 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     const label = kind === 'png' ? T('exp.png') : kind === 'mp4' ? T('exp.mp4') : T('exp.gif')
     setExporting({ label, p: 0 })
     try {
-      if (kind === 'png') await exportPNG(latest.current, stepRef.current, title)
-      if (kind === 'mp4') await exportVideo(latest.current, title, (p) => setExporting({ label, p }))
-      if (kind === 'gif') await exportGIF(latest.current, title, (p) => setExporting({ label, p }))
+      const result = kind === 'png' ? await exportPNG(latest.current, stepRef.current, title)
+        : kind === 'mp4' ? await exportVideo(latest.current, title, (p) => setExporting({ label, p }))
+        : await exportGIF(latest.current, title, (p) => setExporting({ label, p }))
+      setExporting({ label, p: 1, result })
     } catch (err) {
-      window.alert((err as Error).message === 'video-unsupported' ? T('exp.noVideo') : T('exp.failed') + ' ' + (err as Error).message)
+      const e = err as Error
+      setExporting({ label, p: 0, error: e.message === 'video-unsupported' ? T('exp.noVideo') : `${T('exp.failed')} ${e.name}: ${e.message}` })
     }
-    setExporting(null)
   }
 
   // Tastatur (am Computer)
@@ -415,6 +418,14 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const single = sel.length === 1 ? sel[0] : null
   const rotatables = sel.filter(isRotatable)
   const isDraw = tool.includes(':')
+  useEffect(() => {
+    const msg = tool !== 'select' ? (tool.includes(':') ? T('hint.draw') : T('hint.place')) : multi ? T('hint.multi') : null
+    setToast(msg)
+    if (!msg) return
+    const id = window.setTimeout(() => setToast(null), 2500)
+    return () => window.clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tool, multi])
   const k = TOKEN_METERS * doc.globalSize
 
   // Zeichenreihenfolge: Zonen unten, dann Linien, dann Spielsteine
@@ -473,8 +484,26 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
         <div className="modal-back">
           <div className="modal">
             <div className="section-title">{exporting.label}</div>
-            <div className="progress"><div style={{ width: `${Math.round(exporting.p * 100)}%` }} /></div>
-            <div className="hint">{Math.round(exporting.p * 100)} %</div>
+            {exporting.error ? (
+              <>
+                <p className="login-msg">{exporting.error}</p>
+                <button className="chip" onClick={() => setExporting(null)}>OK</button>
+              </>
+            ) : exporting.result ? (
+              <>
+                <p className="hint">{T('exp.ready')} <b>{exporting.result.filename}</b> ({Math.max(1, Math.round(exporting.result.blob.size / 1024))} KB)</p>
+                {canShareFile(exporting.result) && (
+                  <button className="primary" onClick={() => shareFile(exporting.result!).catch(() => {})}>{T('exp.share')}</button>
+                )}
+                <button className="chip" onClick={() => downloadFile(exporting.result!)}>{T('exp.download')}</button>
+                <button className="link" onClick={() => setExporting(null)}>{T('exp.close')}</button>
+              </>
+            ) : (
+              <>
+                <div className="progress"><div style={{ width: `${Math.round(exporting.p * 100)}%` }} /></div>
+                <div className="hint">{Math.round(exporting.p * 100)} %</div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -540,8 +569,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
         {/* ---------- Spielfeld ---------- */}
         <main className="stage" ref={stageRef}>
           {measure && <div className="measure" style={{ left: measure.x + 18, top: measure.y - 44 }}>{measure.text}</div>}
-          {tool !== 'select' && <div className="toast">{isDraw ? T('hint.draw') : T('hint.place')}</div>}
-          {tool === 'select' && multi && <div className="toast">{T('hint.multi')}</div>}
+          {toast && <div className="toast">{toast}</div>}
           <div className="pitch-frame">
             <Pitch
               view={doc.view} orientation={doc.orientation} direction={doc.direction} look={doc.look}

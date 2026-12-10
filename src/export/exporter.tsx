@@ -50,7 +50,7 @@ function loadImage(svg: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('Bild konnte nicht erzeugt werden'))
+    img.onerror = () => reject(new Error('Schritt "Bild zeichnen" fehlgeschlagen (SVG ' + Math.round(svg.length / 1024) + ' KB)'))
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
   })
 }
@@ -78,34 +78,41 @@ async function makeRenderer(doc: BoardDoc, w: number, h: number) {
 }
 
 // ---------- Speichern / Teilen ----------
-export async function saveBlob(blob: Blob, filename: string) {
-  const file = new File([blob], filename, { type: blob.type })
-  const touch = matchMedia('(pointer: coarse)').matches
-  if (touch && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return } catch { /* abgebrochen -> normal herunterladen */ }
-  }
+// Das Ergebnis eines Exports: die Datei. Gespeichert/geteilt wird erst, wenn man
+// im Fenster auf "Teilen" oder "Herunterladen" tippt (das verlangen iPad und Browser).
+export interface ExportResult { blob: Blob; filename: string }
+
+export function canShareFile(r: ExportResult) {
+  try { return !!navigator.canShare?.({ files: [new File([r.blob], r.filename, { type: r.blob.type })] }) } catch { return false }
+}
+export async function shareFile(r: ExportResult) {
+  await navigator.share({ files: [new File([r.blob], r.filename, { type: r.blob.type })] })
+}
+export function downloadFile({ blob, filename }: ExportResult) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url; a.download = filename
   document.body.appendChild(a); a.click(); a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 10000)
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
 const safeName = (title: string) => (title.trim() || 'Taktiktafel').replace(/[^\p{L}\p{N} _-]+/gu, '').replace(/\s+/g, ' ').trim() || 'Taktiktafel'
 
 // ---------- PNG ----------
-export async function exportPNG(doc: BoardDoc, step: number, title: string) {
+export async function exportPNG(doc: BoardDoc, step: number, title: string): Promise<ExportResult> {
   const { w, h } = sizeFor(doc, 2400)
   const r = await makeRenderer(doc, w, h)
   await r.draw(viewObjects(doc, step))
-  const blob = await new Promise<Blob>((res) => r.canvas.toBlob((b) => res(b!), 'image/png'))
-  await saveBlob(blob, `${safeName(title)}.png`)
+  const blob = await new Promise<Blob>((res, rej) => {
+    try { r.canvas.toBlob((b) => (b ? res(b) : rej(new Error('Schritt "PNG erzeugen" lieferte kein Bild'))), 'image/png') } catch (e) { rej(e) }
+  })
+  return { blob, filename: `${safeName(title)}.png` }
 }
 
 // ---------- Video (MP4) ----------
 export function canExportVideo() { return typeof window.VideoEncoder !== 'undefined' }
 
-export async function exportVideo(doc: BoardDoc, title: string, onProgress: (p: number) => void) {
+export async function exportVideo(doc: BoardDoc, title: string, onProgress: (p: number) => void): Promise<ExportResult> {
   if (!canExportVideo()) throw new Error('video-unsupported')
   const fps = 30
   const { w, h } = sizeFor(doc, 1500)
@@ -139,11 +146,11 @@ export async function exportVideo(doc: BoardDoc, title: string, onProgress: (p: 
   }
   await enc.flush()
   muxer.finalize()
-  await saveBlob(new Blob([target.buffer], { type: 'video/mp4' }), `${safeName(title)}.mp4`)
+  return { blob: new Blob([target.buffer], { type: 'video/mp4' }), filename: `${safeName(title)}.mp4` }
 }
 
 // ---------- GIF ----------
-export async function exportGIF(doc: BoardDoc, title: string, onProgress: (p: number) => void) {
+export async function exportGIF(doc: BoardDoc, title: string, onProgress: (p: number) => void): Promise<ExportResult> {
   const fps = 10
   const { w, h } = sizeFor(doc, 720)
   const speed = doc.speed ?? 1
@@ -160,5 +167,5 @@ export async function exportGIF(doc: BoardDoc, title: string, onProgress: (p: nu
     if (f % 4 === 0) await new Promise((res) => setTimeout(res, 0)) // Anzeige kurz aktualisieren lassen
   }
   gif.finish()
-  await saveBlob(new Blob([gif.bytes() as BlobPart], { type: 'image/gif' }), `${safeName(title)}.gif`)
+  return { blob: new Blob([gif.bytes() as BlobPart], { type: 'image/gif' }), filename: `${safeName(title)}.gif` }
 }
