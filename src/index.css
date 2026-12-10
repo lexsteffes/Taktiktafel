@@ -1,0 +1,61 @@
+/* Grundfarben der App – an einer Stelle, damit man sie leicht ändern kann */
+:root {
+  --bg: #0E1116;
+  --surface: #161B22;
+  --border: #2A323D;
+  --text: #E6EAF0;
+  --muted: #9AA4B2;
+  --accent: #FFB020;
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+.app { display: flex; height: 100%; }
+
+.panel {
+  width: 260px; flex-shrink: 0; overflow-y: auto;
+  background: var(--surface); border-right: 1px solid var(--border);
+  padding: 20px 16px; display: flex; flex-direction: column; gap: 20px;
+}
+.panel h1 { margin: 0; font-size: 20px; }
+
+.group-title { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.group-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+
+.chip {
+  min-height: 36px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: transparent; font-size: 13px;
+}
+.chip.on { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+
+.swatch {
+  display: flex; flex-direction: column; gap: 5px; padding: 5px; text-align: left;
+  border-radius: 9px; border: 2px solid transparent; background: var(--bg); font-size: 12px;
+}
+.swatch.on { border-color: var(--accent); }
+.swatch-color { display: block; height: 26px; border-radius: 6px; border: 1px solid var(--border); }
+.look-across { background: repeating-linear-gradient(90deg, #2F8A3B 0 8px, #297F35 8px 16px); }
+.look-along { background: repeating-linear-gradient(0deg, #2F8A3B 0 7px, #297F35 7px 14px); }
+.look-checks { background: repeating-linear-gradient(0deg, rgba(255,255,255,.07) 0 7px, transparent 7px 14px), repeating-linear-gradient(90deg, #2F8A3B 0 8px, #297F35 8px 16px); }
+.look-diagonal { background: repeating-linear-gradient(45deg, #2F8A3B 0 7px, #297F35 7px 14px); }
+.look-plain { background: #2E8538; }
+.look-night { background: repeating-linear-gradient(90deg, #1C2A36 0 8px, #19252F 8px 16px); }
+.look-white { background: #fff; }
+
+.stage { flex: 1; min-width: 0; display: flex; padding: 24px; }
+.pitch-frame { flex: 1; display: flex; }
+
+/* Linien bleiben bei jedem Zoom gleich dünn */
+.pitch-lines, .pitch-lines * { vector-effect: non-scaling-stroke; }
+
+/* Schmale Bildschirme (z. B. iPad hochkant): Menü nach oben */
+@media (max-width: 800px) {
+  .app { flex-direction: column; }
+  .panel { width: auto; max-height: 45%; border-right: 0; border-bottom: 1px solid var(--border); }
+  .group-items { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
