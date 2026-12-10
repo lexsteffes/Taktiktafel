@@ -35,6 +35,8 @@ export interface BoardObject {
   zoneShape?: ZoneShape
   opacity?: number   // Deckkraft der Zonenfläche
   border?: 'solid' | 'dashed' | 'none'
+  strokeW?: number                       // Linienstärke (Faktor) für Linien, Pfeile, Zonenrand
+  corner?: 'square' | 'soft' | 'round'   // Ecken bei rechteckigen Zonen
   text?: string      // Inhalt eines Textfelds (Zeilenumbrüche erlaubt)
   textBg?: 'none' | 'dark' | 'light' // Hintergrund des Textfelds
   src?: string       // mit welchem Werkzeug erstellt (z. B. teamA) – für die gemerkte Farbe

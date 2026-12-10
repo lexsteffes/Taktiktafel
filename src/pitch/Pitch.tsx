@@ -145,6 +145,8 @@ const Backdrop = memo(function Backdrop({ view, orientation, direction, look, ui
       <g transform={`matrix(${m.join(',')})`}>
         <Grass look={look} L={L} W={W} uid={uid} />
         {size && <Lines size={size} color={colors.line} />}
+        {size && <PitchGoal x0={0} dir={-1} cy={W / 2} w={size.goalWidth} print={look === 'white'} />}
+        {size && <PitchGoal x0={L} dir={1} cy={W / 2} w={size.goalWidth} print={look === 'white'} />}
       </g>
       {look !== 'white' && <rect x={box.x} y={box.y} width={box.w} height={box.h} fill={`url(#glow-${uid})`} />}
     </g>
@@ -196,6 +198,34 @@ function Grass({ look, L, W, uid }: { look: LookId; L: number; W: number; uid: s
   )
 }
 
+// Tor hinter der Torlinie, von oben gesehen: Pfosten, Latte, Netz und Schatten
+function PitchGoal({ x0, dir, cy, w, print }: { x0: number; dir: 1 | -1; cy: number; w: number; print: boolean }) {
+  const d = 2, top = cy - w / 2, bot = cy + w / 2
+  const xb = x0 + dir * d               // Rückseite des Netzes
+  const frame = print ? '#1A1D21' : '#FFFFFF'
+  const net = print ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.5)'
+  const mesh = []
+  const step = 0.3
+  for (let y = top + step; y < bot - 0.01; y += step) mesh.push(<line key={`h${y.toFixed(2)}`} x1={x0} y1={y} x2={xb} y2={y} />)
+  for (let t = step; t < d - 0.01; t += step) mesh.push(<line key={`v${t.toFixed(2)}`} x1={x0 + dir * t} y1={top} x2={x0 + dir * t} y2={bot} />)
+  const xl = Math.min(x0, xb)
+  return (
+    <g pointerEvents="none">
+      {!print && <rect x={xl + 0.25} y={top + 0.3} width={d} height={w} rx={0.3} fill="#000" opacity={0.2} />}
+      <rect x={xl} y={top} width={d} height={w} fill={print ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.14)'} />
+      <g stroke={net} strokeWidth={0.04}>{mesh}</g>
+      {/* Netzrahmen hinten und seitlich */}
+      <path d={`M${x0} ${top} L${xb} ${top} L${xb} ${bot} L${x0} ${bot}`} fill="none" stroke={frame} strokeOpacity={0.75} strokeWidth={0.1} strokeLinejoin="round" />
+      {/* Latte und Pfosten */}
+      <line x1={x0} y1={top} x2={x0} y2={bot} stroke={print ? '#1A1D21' : '#000'} strokeOpacity={print ? 1 : 0.25} strokeWidth={0.36} transform={print ? undefined : 'translate(0.08 0.1)'} />
+      <line x1={x0} y1={top} x2={x0} y2={bot} stroke={frame} strokeWidth={0.26} strokeLinecap="round" />
+      {[top, bot].map((y) => (
+        <circle key={y} cx={x0} cy={y} r={0.22} fill={frame} stroke={print ? '#fff' : 'rgba(0,0,0,0.35)'} strokeWidth={0.05} />
+      ))}
+    </g>
+  )
+}
+
 // Punkte auf einem Kreisbogen (für Strafraumbogen und Eckfahnen)
 function arc(cx: number, cy: number, r: number, from: number, to: number): string {
   const pts: string[] = []
@@ -218,11 +248,9 @@ function Lines({ size: s, color }: { size: PitchSize; color: string }) {
       <rect x={0} y={cy - s.boxWidth / 2} width={s.boxDepth} height={s.boxWidth} />
       <rect x={0} y={cy - s.areaWidth / 2} width={s.areaDepth} height={s.areaWidth} />
       <path d={arc(s.spot, cy, s.circle, -theta, theta)} />
-      <rect x={-2} y={cy - s.goalWidth / 2} width={2} height={s.goalWidth} />
       <rect x={L - s.boxDepth} y={cy - s.boxWidth / 2} width={s.boxDepth} height={s.boxWidth} />
       <rect x={L - s.areaDepth} y={cy - s.areaWidth / 2} width={s.areaDepth} height={s.areaWidth} />
       <path d={arc(L - s.spot, cy, s.circle, Math.PI - theta, Math.PI + theta)} />
-      <rect x={L} y={cy - s.goalWidth / 2} width={2} height={s.goalWidth} />
       <path d={arc(0, 0, 1, 0, Math.PI / 2)} />
       <path d={arc(L, 0, 1, Math.PI / 2, Math.PI)} />
       <path d={arc(L, W, 1, Math.PI, Math.PI * 1.5)} />

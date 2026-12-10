@@ -76,7 +76,6 @@ function rotateHandleDistance(o: BoardObject): number | null {
 
 function Shape({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
   const c = obj.color
-  const edge = darker(c, 0.45)
   switch (obj.kind) {
     case 'player': return <Player obj={obj} textTurn={textTurn} />
     case 'ball': return <Ball />
@@ -84,45 +83,14 @@ function Shape({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
       return <DomeCone id={obj.id} c={c} />
     case 'disc': // flacher Markierungsteller
       return <FlatDisc id={obj.id} c={c} />
-    case 'pole': // Slalomstange von oben: Fuß + Stange
-      return (
-        <g>
-          <circle r={0.5} fill={darker(c, 0.15)} opacity={0.55} />
-          <circle r={0.26} fill={c} stroke={edge} strokeWidth={0.06} />
-        </g>
-      )
-    case 'dummy': // Freistoß-Dummy von oben: Schultern + Kopf
-      return (
-        <g>
-          <rect x={-1.15} y={-0.36} width={2.3} height={0.72} rx={0.36} fill={c} stroke={edge} strokeWidth={0.07} />
-          <circle r={0.34} fill={darker(c, 0.15)} stroke={edge} strokeWidth={0.07} />
-        </g>
-      )
-    case 'ring':
-      return <circle r={0.85} fill="none" stroke={c} strokeWidth={0.13} />
-    case 'hurdle': // Hürde: Querstange mit zwei Füßen
-      return (
-        <g stroke={c} strokeLinecap="round">
-          <line x1={-1.1} y1={0} x2={1.1} y2={0} strokeWidth={0.22} />
-          <line x1={-1.1} y1={-0.35} x2={-1.1} y2={0.35} strokeWidth={0.16} />
-          <line x1={1.1} y1={-0.35} x2={1.1} y2={0.35} strokeWidth={0.16} />
-          <rect x={-1.4} y={-0.6} width={2.8} height={1.2} fill="transparent" stroke="none" />
-        </g>
-      )
-    case 'ladder': { // 4 m × 0,5 m
-      const rungs = Array.from({ length: 9 }, (_, i) => -2 + i * 0.5)
-      return (
-        <g stroke={c} strokeWidth={0.07} fill="none" strokeLinecap="round">
-          <line x1={-2} y1={-0.25} x2={2} y2={-0.25} />
-          <line x1={-2} y1={0.25} x2={2} y2={0.25} />
-          {rungs.map((x) => <line key={x} x1={x} y1={-0.25} x2={x} y2={0.25} />)}
-          <rect x={-2.2} y={-0.6} width={4.4} height={1.2} fill="transparent" stroke="none" />
-        </g>
-      )
-    }
+    case 'pole': return <Pole id={obj.id} c={c} />
+    case 'dummy': return <Dummy id={obj.id} c={c} />
+    case 'ring': return <Ring c={c} />
+    case 'hurdle': return <Hurdle id={obj.id} c={c} />
+    case 'ladder': return <Ladder c={c} />
     case 'goal':
     case 'minigoal':
-      return <Goal big={obj.kind === 'goal'} color={c} />
+      return <Goal id={obj.id} big={obj.kind === 'goal'} color={c} />
     case 'text':
       return <TextBox obj={obj} />
     default:
@@ -297,19 +265,153 @@ function Ball() {
   )
 }
 
-function Goal({ big, color }: { big: boolean; color: string }) {
-  // Öffnung zeigt nach links (-x); Netz als feines Gitter
-  const w = big ? 7.32 : 2, d = big ? 2 : 1, s = big ? 0.4 : 0.25
+// Tor von oben: Schatten, Netz, Rahmen und runde Pfosten
+function Goal({ id, big, color }: { id: string; big: boolean; color: string }) {
+  // Öffnung zeigt nach links (-x)
+  const w = big ? 7.32 : 2, d = big ? 2 : 1, s = big ? 0.3 : 0.2
+  const bar = big ? 0.24 : 0.14, g = `goal-${id}`
   const lines = []
-  for (let y = -w / 2 + s; y < w / 2; y += s) lines.push(<line key={`h${y}`} x1={0} y1={y} x2={d} y2={y} />)
-  for (let x = s; x < d; x += s) lines.push(<line key={`v${x}`} x1={x} y1={-w / 2} x2={x} y2={w / 2} />)
+  for (let y = -w / 2 + s; y < w / 2 - 0.01; y += s) lines.push(<line key={`h${y.toFixed(2)}`} x1={0} y1={y} x2={d} y2={y} />)
+  for (let x = s; x < d - 0.01; x += s) lines.push(<line key={`v${x.toFixed(2)}`} x1={x} y1={-w / 2} x2={x} y2={w / 2} />)
   return (
     <g>
-      <rect x={0} y={-w / 2} width={d} height={w} fill="rgba(255,255,255,0.12)" />
-      <g stroke="rgba(255,255,255,0.55)" strokeWidth={big ? 0.035 : 0.025}>{lines}</g>
-      <path d={`M0 ${-w / 2} L${d} ${-w / 2} L${d} ${w / 2} L0 ${w / 2}`} fill="none" stroke={color} strokeWidth={big ? 0.12 : 0.08} strokeLinejoin="round" opacity={0.8} />
-      <line x1={0} y1={-w / 2} x2={0} y2={w / 2} stroke={color} strokeWidth={big ? 0.24 : 0.14} strokeLinecap="round" />
+      <defs>
+        <linearGradient id={g} x1={-bar} y1="0" x2={bar} y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor={lighter(color, 0.5)} />
+          <stop offset="0.5" stopColor={color} />
+          <stop offset="1" stopColor={darker(color, 0.3)} />
+        </linearGradient>
+      </defs>
+      <rect x={0.15} y={-w / 2 + 0.2} width={d} height={w} rx={0.15} fill="#000" opacity={0.2} />
+      <rect x={0} y={-w / 2} width={d} height={w} fill="rgba(255,255,255,0.14)" />
+      <g stroke="rgba(0,0,0,0.22)" strokeWidth={big ? 0.06 : 0.045}>{lines}</g>
+      <g stroke="rgba(255,255,255,0.6)" strokeWidth={big ? 0.035 : 0.025}>{lines}</g>
+      <path d={`M0 ${-w / 2} L${d} ${-w / 2} L${d} ${w / 2} L0 ${w / 2}`} fill="none" stroke={darker(color, 0.4)} strokeWidth={bar * 0.7} strokeLinejoin="round" />
+      <path d={`M0 ${-w / 2} L${d} ${-w / 2} L${d} ${w / 2} L0 ${w / 2}`} fill="none" stroke={darker(color, 0.15)} strokeWidth={bar * 0.45} strokeLinejoin="round" />
+      <line x1={0.06} y1={-w / 2 + 0.08} x2={0.06} y2={w / 2 + 0.08} stroke="#000" strokeOpacity={0.25} strokeWidth={bar * 1.3} strokeLinecap="round" />
+      <line x1={0} y1={-w / 2} x2={0} y2={w / 2} stroke={darker(color, 0.45)} strokeWidth={bar * 1.25} strokeLinecap="round" />
+      <line x1={0} y1={-w / 2} x2={0} y2={w / 2} stroke={`url(#${g})`} strokeWidth={bar} strokeLinecap="round" />
+      {[-w / 2, w / 2].map((y) => <circle key={y} cy={y} r={bar * 0.85} fill={color} stroke={darker(color, 0.35)} strokeWidth={bar * 0.2} />)}
       <rect x={-0.6} y={-w / 2 - 0.6} width={d + 1.2} height={w + 1.2} fill="transparent" />
+    </g>
+  )
+}
+
+// Slalomstange: leicht schräg von vorne gesehen, mit Fuß und Schatten
+function Pole({ id, c }: { id: string; c: string }) {
+  const g = `pole-${id}`
+  return (
+    <g>
+      <defs>
+        <linearGradient id={g} x1="-0.14" y1="0" x2="0.14" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor={darker(c, 0.25)} />
+          <stop offset="0.35" stopColor={lighter(c, 0.4)} />
+          <stop offset="1" stopColor={darker(c, 0.35)} />
+        </linearGradient>
+        <radialGradient id={`${g}-b`} cx="0.4" cy="0.35" r="0.7">
+          <stop offset="0" stopColor="#5A6068" />
+          <stop offset="1" stopColor="#24282D" />
+        </radialGradient>
+      </defs>
+      <path d="M0 0.2 L1.35 0.75 L1.25 0.88 L-0.1 0.32 Z" fill="#000" opacity={0.18} />
+      <ellipse cx={0.05} cy={0.26} rx={0.46} ry={0.17} fill="#000" opacity={0.25} />
+      <ellipse cy={0.2} rx={0.48} ry={0.18} fill={`url(#${g}-b)`} />
+      <rect x={-0.13} y={-1.65} width={0.26} height={1.85} rx={0.04} fill={`url(#${g})`} />
+      <rect x={-0.13} y={-0.35} width={0.26} height={0.12} fill="#fff" opacity={0.8} />
+      <rect x={-0.13} y={-1.05} width={0.26} height={0.12} fill="#fff" opacity={0.8} />
+      <ellipse cy={-1.65} rx={0.13} ry={0.035} fill={lighter(c, 0.3)} />
+      <rect x={-0.45} y={-1.8} width={0.9} height={2.2} fill="transparent" />
+    </g>
+  )
+}
+
+// Freistoß-Dummy von oben: Standfüße, Körper mit Wölbung, Kopf
+function Dummy({ id, c }: { id: string; c: string }) {
+  const g = `dummy-${id}`
+  return (
+    <g>
+      <defs>
+        <linearGradient id={g} x1="0" y1="-0.36" x2="0" y2="0.36" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor={lighter(c, 0.35)} />
+          <stop offset="0.55" stopColor={c} />
+          <stop offset="1" stopColor={darker(c, 0.35)} />
+        </linearGradient>
+        <radialGradient id={`${g}-h`} cx="0.38" cy="0.32" r="0.75">
+          <stop offset="0" stopColor={lighter(c, 0.45)} />
+          <stop offset="0.6" stopColor={c} />
+          <stop offset="1" stopColor={darker(c, 0.3)} />
+        </radialGradient>
+      </defs>
+      <rect x={-1.05} y={-0.22} width={2.3} height={0.72} rx={0.36} fill="#000" opacity={0.22} />
+      <g fill="#2A2F35">
+        <rect x={-0.95} y={-0.62} width={0.16} height={1.24} rx={0.08} />
+        <rect x={0.79} y={-0.62} width={0.16} height={1.24} rx={0.08} />
+      </g>
+      <rect x={-1.15} y={-0.36} width={2.3} height={0.72} rx={0.36} fill={`url(#${g})`} stroke={darker(c, 0.4)} strokeWidth={0.04} />
+      <path d="M-0.95 -0.2 Q0 -0.3 0.95 -0.2" fill="none" stroke="#fff" strokeOpacity={0.35} strokeWidth={0.06} strokeLinecap="round" />
+      <circle r={0.34} fill={`url(#${g}-h)`} stroke={darker(c, 0.4)} strokeWidth={0.04} />
+    </g>
+  )
+}
+
+// Koordinationsring: runder Schlauch mit Glanz und Schatten
+function Ring({ c }: { c: string }) {
+  return (
+    <g>
+      <circle cx={0.08} cy={0.12} r={0.85} fill="none" stroke="#000" strokeOpacity={0.22} strokeWidth={0.2} />
+      <circle r={0.85} fill="none" stroke={darker(c, 0.3)} strokeWidth={0.2} />
+      <circle r={0.85} fill="none" stroke={c} strokeWidth={0.13} />
+      <path d="M-0.72 -0.38 A0.82 0.82 0 0 1 0.2 -0.8" fill="none" stroke="#fff" strokeOpacity={0.55} strokeWidth={0.05} strokeLinecap="round" />
+      <circle r={1} fill="transparent" />
+    </g>
+  )
+}
+
+// Hürde von oben: runde Querstange auf zwei Füßen
+function Hurdle({ id, c }: { id: string; c: string }) {
+  const g = `hurdle-${id}`
+  return (
+    <g>
+      <defs>
+        <linearGradient id={g} x1="0" y1="-0.12" x2="0" y2="0.12" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor={lighter(c, 0.45)} />
+          <stop offset="0.5" stopColor={c} />
+          <stop offset="1" stopColor={darker(c, 0.35)} />
+        </linearGradient>
+      </defs>
+      <rect x={-1.05} y={0.05} width={2.3} height={0.24} rx={0.12} fill="#000" opacity={0.2} />
+      {[-1.1, 1.1].map((x) => (
+        <g key={x}>
+          <rect x={x - 0.11} y={-0.4} width={0.22} height={0.8} rx={0.1} fill={darker(c, 0.3)} />
+          <rect x={x - 0.11} y={-0.4} width={0.22} height={0.8} rx={0.1} fill="none" stroke="#000" strokeOpacity={0.25} strokeWidth={0.03} />
+        </g>
+      ))}
+      <rect x={-1.15} y={-0.11} width={2.3} height={0.22} rx={0.11} fill={`url(#${g})`} />
+      <rect x={-1.4} y={-0.6} width={2.8} height={1.2} fill="transparent" />
+    </g>
+  )
+}
+
+// Koordinationsleiter: zwei Gurte, flache Sprossen, Schatten
+function Ladder({ c }: { c: string }) {
+  const rungs = Array.from({ length: 9 }, (_, i) => -2 + i * 0.5)
+  const strap = darker(c, 0.55)
+  return (
+    <g>
+      <g fill="#000" opacity={0.18}>
+        {rungs.map((x) => <rect key={x} x={x - 0.02} y={-0.22} width={0.09} height={0.52} rx={0.02} />)}
+      </g>
+      <g stroke={strap} strokeWidth={0.05}>
+        <line x1={-2.05} y1={-0.25} x2={2.05} y2={-0.25} />
+        <line x1={-2.05} y1={0.25} x2={2.05} y2={0.25} />
+      </g>
+      {rungs.map((x) => (
+        <g key={x}>
+          <rect x={x - 0.04} y={-0.27} width={0.08} height={0.54} rx={0.02} fill={c} stroke={darker(c, 0.3)} strokeWidth={0.012} />
+          <line x1={x - 0.015} y1={-0.24} x2={x - 0.015} y2={0.24} stroke="#fff" strokeOpacity={0.45} strokeWidth={0.015} />
+        </g>
+      ))}
+      <rect x={-2.2} y={-0.6} width={4.4} height={1.2} fill="transparent" />
     </g>
   )
 }
@@ -364,7 +466,7 @@ function offsetPath(pts: Pt[], off: (i: number, dist: number) => number): Pt[] {
 
 function LineItem({ obj, hu, selected, showHandles, onPointerDown, onHandleDown }: ItemProps) {
   const style = obj.lineStyle ?? 'pass'
-  const w = 0.24 * hu * obj.size
+  const w = 0.24 * hu * obj.size * (obj.strokeW ?? 1)
   const head = style !== 'line'
   const pts = sample(obj)
   const total = pts.reduce((s, p, i) => (i ? s + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0), 0)
@@ -441,7 +543,7 @@ function ZoneItem({ obj, hu, selected, showHandles, onPointerDown, onHandleDown 
   const [p0, p1] = obj.points!
   const x = Math.min(p0.x, p1.x), y = Math.min(p0.y, p1.y)
   const w = Math.abs(p1.x - p0.x), h = Math.abs(p1.y - p0.y)
-  const sw = 0.16 * hu
+  const sw = 0.16 * hu * (obj.strokeW ?? 1)
   const common = {
     fill: obj.color, fillOpacity: obj.opacity ?? 0.25,
     stroke: obj.border === 'none' ? 'none' : obj.color, strokeWidth: sw, strokeOpacity: 0.95,
@@ -452,7 +554,7 @@ function ZoneItem({ obj, hu, selected, showHandles, onPointerDown, onHandleDown 
     ? <ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} {...common} />
     : obj.zoneShape === 'free'
       ? <path d={smoothClosed(obj.points!)} {...common} />
-      : <rect x={x} y={y} width={w} height={h} rx={0.6 * hu} {...common} />
+      : <rect x={x} y={y} width={w} height={h} rx={obj.corner === 'square' ? 0 : obj.corner === 'round' ? Math.min(w, h) * 0.3 : 0.6 * hu} {...common} />
   return (
     <g>
       <g onPointerDown={(e) => onPointerDown(e, obj)} style={{ cursor: 'grab' }}>

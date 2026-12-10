@@ -126,6 +126,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const rememberSizes = () => {
     const next = { ...lastSize }
     objsOf(latest.current).filter((o) => selected.includes(o.id) && o.kind !== 'zone').forEach((o) => { next[o.kind] = o.size })
+    objsOf(latest.current).filter((o) => selected.includes(o.id) && (o.kind === 'line' || o.kind === 'zone') && o.strokeW).forEach((o) => { next[`${o.kind}-stroke`] = o.strokeW! })
     setLastSize(next)
   }
 
@@ -224,7 +225,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     const p = toPitch(e)
     if (tool.includes(':')) {
       const base = makeDrawing(tool as DrawTool, p)
-      const obj = { ...base, size: tool.startsWith('line:') ? lastSize.line ?? 1 : 1, color: colorOf(base.kind) }
+      const obj = { ...base, size: tool.startsWith('line:') ? lastSize.line ?? 1 : 1, color: colorOf(base.kind), strokeW: lastSize[`${base.kind}-stroke`] ?? 1 }
       gesture.current = { type: 'draw', before: latest.current, id: obj.id }
       preview(replaceObjects([...objsOf(latest.current), obj]))
       setSelected([obj.id])
@@ -866,6 +867,10 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                           ))}
                         </div>
                       </Field>
+                      <Field label={T('label.lineWidth')}>
+                        <Stepper value={lines[0].strokeW ?? 1} min={0.3} max={3} step={0.05} factor={100} unit="%" {...stepperEvents}
+                          onLive={(v) => slider.live((o) => (o.kind === 'line' ? { ...o, strokeW: v } : o))} onEnd={() => { slider.end(); rememberSizes() }} />
+                      </Field>
                       {lines.some((l) => l.ctrl) && (
                         <button className="chip full" onClick={() => update((o) => (o.kind === 'line' ? { ...o, ctrl: null } : o))}>{T('action.straighten')}</button>
                       )}
@@ -885,11 +890,26 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                           ))}
                         </div>
                       </Field>
+                      {zones.some((z) => (z.border ?? 'dashed') !== 'none') && (
+                        <Field label={T('label.lineWidth')}>
+                          <Stepper value={zones[0].strokeW ?? 1} min={0.3} max={4} step={0.05} factor={100} unit="%" {...stepperEvents}
+                            onLive={(v) => slider.live((o) => (o.kind === 'zone' ? { ...o, strokeW: v } : o))} onEnd={() => { slider.end(); rememberSizes() }} />
+                        </Field>
+                      )}
+                      {zones.some((z) => (z.zoneShape ?? 'rect') === 'rect') && (
+                        <Field label={T('label.corners')}>
+                          <div className="segmented three">
+                            {(['square', 'soft', 'round'] as const).map((c) => (
+                              <button key={c} className={zones.every((z) => (z.corner ?? 'soft') === c) ? 'on' : ''} onClick={() => update((o) => (o.kind === 'zone' ? { ...o, corner: c } : o))}>{T(`corner.${c}`)}</button>
+                            ))}
+                          </div>
+                        </Field>
+                      )}
                     </>
                   )}
 
                   {(tokens.length > 0 || lines.length > 0) && (
-                    <Field label={lines.length && !tokens.length ? T('label.thickness') : T('size.selection')}>
+                    <Field label={lines.length && !tokens.length ? T('label.size') : T('size.selection')}>
                       <Stepper value={sel.find((o) => o.kind !== 'zone')?.size ?? 1} min={0.3} max={3} step={0.05} factor={100} unit="%"
                         onStart={slider.start} onEnd={() => { slider.end(); rememberSizes() }}
                         onLive={(v) => slider.live((o) => (o.kind === 'zone' ? o : { ...o, size: v }))} />
