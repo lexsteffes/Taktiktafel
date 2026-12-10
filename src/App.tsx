@@ -98,6 +98,9 @@ export default function App() {
   }
 
   const groupRef = useRef<SVGGElement>(null)
+  const stageRef = useRef<HTMLElement>(null)
+  // Gradanzeige beim Zeichnen einer Linie
+  const [measure, setMeasure] = useState<null | { x: number; y: number; text: string }>(null)
   const photoInput = useRef<HTMLInputElement>(null)
   type Gesture =
     | { type: 'move'; start: Pt; before: BoardDoc; ids: string[]; moved: boolean }
@@ -141,6 +144,31 @@ export default function App() {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse())
     return { x: p.x, y: p.y }
   }
+  // Endpunkt einer Linie: Winkel (wie auf dem Bildschirm gesehen) und Länge berechnen,
+  // in der Nähe von 0°, 15°, 30°, 45° … rastet die Linie leicht ein
+  const snapEnd = (start: Pt, p: Pt, e: { clientX: number; clientY: number }): Pt => {
+    const M = groupRef.current?.getScreenCTM()
+    if (!M) return p
+    const dx = p.x - start.x, dy = p.y - start.y
+    const len = Math.hypot(dx, dy)
+    const vx = M.a * dx + M.c * dy, vy = M.b * dx + M.d * dy
+    let ang = ((Math.atan2(-vy, vx) * 180) / Math.PI + 360) % 360
+    let out = p
+    const near = Math.round(ang / 15) * 15
+    if (Math.abs(ang - near) < 2.5 && len > 0.5) {
+      ang = near % 360
+      const sx = Math.cos((ang * Math.PI) / 180), sy = -Math.sin((ang * Math.PI) / 180)
+      const det = M.a * M.d - M.b * M.c
+      let px = (M.d * sx - M.c * sy) / det, py = (-M.b * sx + M.a * sy) / det
+      const pl = Math.hypot(px, py) || 1
+      px /= pl; py /= pl
+      out = { x: start.x + px * len, y: start.y + py * len }
+    }
+    const r = stageRef.current?.getBoundingClientRect()
+    if (r) setMeasure({ x: e.clientX - r.left, y: e.clientY - r.top, text: `${Math.round(ang)}° · ${len.toFixed(1)} m` })
+    return out
+  }
+
   const capture = (e: RPointerEvent) => {
     const el = e.currentTarget as Element
     const svg = el instanceof SVGSVGElement ? el : (el as SVGElement).ownerSVGElement
@@ -217,6 +245,7 @@ export default function App() {
           const last = o.points![o.points!.length - 1]
           return Math.hypot(p.x - last.x, p.y - last.y) > 0.8 ? { ...o, points: [...o.points!, p] } : o
         }
+        if (o.kind === 'line') return { ...o, points: [o.points![0], snapEnd(o.points![0], p, e)] }
         return { ...o, points: [o.points![0], p] }
       })))
       return
@@ -230,8 +259,8 @@ export default function App() {
         return { ...o, rotation: Math.round(deg / 5) * 5 }
       }
       const pts = [...o.points!]
-      if (g.handle === 'p0') pts[0] = p
-      if (g.handle === 'p1') pts[1] = p
+      if (g.handle === 'p0') pts[0] = o.kind === 'line' ? snapEnd(pts[1], p, e) : p
+      if (g.handle === 'p1') pts[1] = o.kind === 'line' ? snapEnd(pts[0], p, e) : p
       if (g.handle === 'mid') {
         // Der Griff sitzt in der Mitte der Kurve -> daraus den Biegepunkt berechnen
         return { ...o, ctrl: { x: 2 * p.x - (pts[0].x + pts[1].x) / 2, y: 2 * p.y - (pts[0].y + pts[1].y) / 2 } }
@@ -241,6 +270,7 @@ export default function App() {
   }
 
   const onUp = () => {
+    setMeasure(null)
     const g = gesture.current
     gesture.current = null
     if (g?.type === 'move' && g.moved) commit(latest.current, g.before)
@@ -397,7 +427,8 @@ export default function App() {
         </nav>
 
         {/* ---------- Spielfeld ---------- */}
-        <main className="stage">
+        <main className="stage" ref={stageRef}>
+          {measure && <div className="measure" style={{ left: measure.x + 18, top: measure.y - 44 }}>{measure.text}</div>}
           {tool !== 'select' && <div className="toast">{isDraw ? T('hint.draw') : T('hint.place')}</div>}
           {tool === 'select' && multi && <div className="toast">{T('hint.multi')}</div>}
           <div className="pitch-frame">

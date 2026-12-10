@@ -333,22 +333,28 @@ function LineItem({ obj, hu, selected, showHandles, onPointerDown, onHandleDown 
   const head = style !== 'line'
   const pts = sample(obj)
   const total = pts.reduce((s, p, i) => (i ? s + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0), 0)
-  // Pfeilspitze: am Ende ein Stück abschneiden, damit die Linie nicht durch die Spitze ragt
+  // Pfeilspitze: Richtung = Richtung der Kurve ganz am Ende (Tangente),
+  // die Linie endet genau am Fuß der Spitze – so sitzt sie auch bei Bögen sauber.
   const headLen = 1.15 * hu * obj.size
-  let body = pts
-  if (head && total > headLen) {
-    let d = 0, cut = pts.length - 1
-    for (let i = pts.length - 1; i > 0; i--) { d += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); if (d >= headLen * 0.85) { cut = i; break } }
-    body = pts.slice(0, cut + 1)
-  }
+  const [p0, p1] = obj.points!
+  const c = obj.ctrl ?? { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 }
+  let tx = p1.x - c.x, ty = p1.y - c.y
+  if (Math.hypot(tx, ty) < 1e-6) { tx = p1.x - p0.x; ty = p1.y - p0.y }
+  const tl = Math.hypot(tx, ty) || 1
+  const ux = tx / tl, uy = ty / tl
   const end = pts[pts.length - 1]
-  const before = body[body.length - 1]
-  const ang = Math.atan2(end.y - before.y, end.x - before.x)
+  const baseC = { x: end.x - ux * headLen, y: end.y - uy * headLen }
+  let body = pts
+  if (head && total > headLen * 1.2) {
+    let cut = pts.length - 1
+    while (cut > 1 && Math.hypot(pts[cut].x - end.x, pts[cut].y - end.y) < headLen) cut--
+    body = [...pts.slice(0, cut + 1), baseC]
+  }
   const hw = 0.5 * headLen
   const headPts = [
     end,
-    { x: end.x - Math.cos(ang) * headLen - Math.sin(ang) * hw, y: end.y - Math.sin(ang) * headLen + Math.cos(ang) * hw },
-    { x: end.x - Math.cos(ang) * headLen + Math.sin(ang) * hw, y: end.y - Math.sin(ang) * headLen - Math.cos(ang) * hw },
+    { x: baseC.x - uy * hw, y: baseC.y + ux * hw },
+    { x: baseC.x + uy * hw, y: baseC.y - ux * hw },
   ]
 
   let strokes: string[] = [toPath(body)]
