@@ -62,8 +62,14 @@ function canvasOf(w: number, h: number) {
 }
 
 // Hintergrund einmal malen, danach pro Bild nur die Objekte darüber
-async function makeRenderer(doc: BoardDoc, w: number, h: number) {
-  const bg = await loadImage(await svgString(doc, [], 'background', w, h))
+async function makeRenderer(doc: BoardDoc, w: number, h: number, softGrass = false) {
+  const bgImg = await loadImage(await svgString(doc, [], 'background', w, h))
+  // Für GIF wird das Gras minimal weichgezeichnet: feines "Rauschen" lässt
+  // GIF-Dateien sonst riesig werden und flimmern.
+  const bgC = canvasOf(w, h)
+  if (softGrass) bgC.ctx.filter = 'blur(0.9px)'
+  bgC.ctx.drawImage(bgImg, 0, 0, w, h)
+  const bg = bgC.c
   const { c, ctx } = canvasOf(w, h)
   return {
     canvas: c, ctx,
@@ -206,20 +212,27 @@ async function exportVideoFast(doc: BoardDoc, title: string, onProgress: (p: num
 
 // ---------- GIF ----------
 export async function exportGIF(doc: BoardDoc, title: string, onProgress: (p: number) => void): Promise<ExportResult> {
-  const fps = 10
+  const fps = 20 // 20 Bilder pro Sekunde = flüssig
   const { w, h } = sizeFor(doc, 720)
   const speed = doc.speed ?? 1
   const dur = totalDuration(doc, speed) + 0.6
   const frames = Math.ceil(dur * fps)
   const gif = GIFEncoder()
-  const r = await makeRenderer(doc, w, h)
+  const r = await makeRenderer(doc, w, h, true)
+  // Eine gemeinsame Farbpalette für alle Bilder (aus Anfang und Ende) -> kein Farbflimmern
+  await r.draw(frameAt(doc, 0, speed))
+  const a = r.ctx.getImageData(0, 0, w, h).data
+  await r.draw(frameAt(doc, dur, speed))
+  const b = r.ctx.getImageData(0, 0, w, h).data
+  const sample = new Uint8ClampedArray(a.length + b.length)
+  sample.set(a); sample.set(b, a.length)
+  const palette = quantize(sample, 256)
   for (let f = 0; f < frames; f++) {
     await r.draw(frameAt(doc, f / fps, speed))
     const data = r.ctx.getImageData(0, 0, w, h).data
-    const palette = quantize(data, 256)
-    gif.writeFrame(applyPalette(data, palette), w, h, { palette, delay: Math.round(1000 / fps), repeat: doc.loop === false ? -1 : 0 })
+    gif.writeFrame(applyPalette(data, palette), w, h, { palette: f === 0 ? palette : undefined, delay: Math.round(1000 / fps), repeat: doc.loop === false ? -1 : 0 })
     onProgress((f + 1) / frames)
-    if (f % 4 === 0) await new Promise((res) => setTimeout(res, 0)) // Anzeige kurz aktualisieren lassen
+    if (f % 4 === 0) await new Promise((res) => setTimeout(res, 0))
   }
   gif.finish()
   return { blob: new Blob([gif.bytes() as BlobPart], { type: 'image/gif' }), filename: `${safeName(title)}.gif` }
