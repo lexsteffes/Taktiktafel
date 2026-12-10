@@ -8,4 +8,4 @@ mit Abgleich über Supabase. Sprachen: Deutsch, Französisch, Englisch.
 - `src/lib/supabase.ts` – Verbindung zur Cloud-Datenbank
 - `supabase/` – Bauplan der Datenbank (SQL)
 
-Online: https://lexsteffes.github.io/taktiktafel/
+Online: https://lexsteffes.github.io/Taktiktafel/
