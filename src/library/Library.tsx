@@ -18,13 +18,14 @@ interface Props {
   setLang: (l: Lang) => void
   onOpen: (id: string) => void
   onTeam: () => void
+  onTraining: () => void
   onLogout: () => void
   syncBadge: React.ReactNode
   email: string
   installPrompt: (() => void) | null
 }
 
-export function Library({ lang, setLang, onOpen, onTeam, onLogout, syncBadge, email, installPrompt }: Props) {
+export function Library({ lang, setLang, onOpen, onTeam, onTraining, onLogout, syncBadge, email, installPrompt }: Props) {
   const T = (k: TextKey, v?: Record<string, string | number>) => t(k, lang, v)
   const folders = useLive(() => db.folders.toArray().then((f) => f.filter((x) => !x.deleted).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name))), [], [] as FolderRow[])
   const boards = useLive(() => db.boards.toArray().then((b) => b.filter((x) => !x.deleted).sort((a, b) => b.updated_at.localeCompare(a.updated_at))), [], [] as BoardRow[])
@@ -137,6 +138,10 @@ export function Library({ lang, setLang, onOpen, onTeam, onLogout, syncBadge, em
         <button className="team-link" onClick={onTeam}>
           <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="6" cy="5" r="2.5" /><path d="M1.5 14c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4" /><circle cx="11.5" cy="5.5" r="2" /><path d="M12 10c1.6.3 2.6 1.6 2.6 3.5" /></svg>
           {T('team.nav')}
+        </button>
+        <button className="team-link" onClick={onTraining}>
+          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="2.5" width="12" height="11.5" rx="1.5" /><path d="M2 6h12M5.5 1v3M10.5 1v3M5 9h2M9 9h2M5 11.5h2" /></svg>
+          {T('tr.nav')}
         </button>
         <div className="lib-foot">
           {installPrompt && <button className="chip full" onClick={installPrompt}>{T('lib.install')}</button>}

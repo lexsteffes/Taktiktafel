@@ -11,6 +11,7 @@ import { Login } from './auth/Login'
 import { Library } from './library/Library'
 import { Editor } from './editor/Editor'
 import { TeamPage } from './team/TeamPage'
+import { TrainingEditor, TrainingPage } from './training/TrainingPage'
 import { EMPTY_DOC, type BoardDoc } from './model'
 
 // Für "Als App installieren" am PC/Mac (Chrome, Edge)
@@ -24,6 +25,9 @@ function useHashRoute() {
     return () => window.removeEventListener('hashchange', on)
   }, [])
   if (hash === '#/team') return 'team'
+  if (hash === '#/training') return 'training'
+  const tr = hash.match(/^#\/training\/(.+)$/)
+  if (tr) return 'training:' + tr[1]
   const m = hash.match(/^#\/g\/(.+)$/)
   return m ? m[1] : null
 }
@@ -78,6 +82,11 @@ export default function App() {
   if (session === undefined) return <div className="splash" />
   if (!session) return <Login lang={lang} setLang={setLang} />
 
+  if (boardId === 'training') return <TrainingPage lang={lang} syncBadge={badge} />
+  if (boardId?.startsWith('training:')) {
+    const tid = boardId.slice(9)
+    return <TrainingEditor key={tid} id={tid} lang={lang} syncBadge={badge} />
+  }
   if (boardId === 'team') return <TeamPage lang={lang} onBack={() => { window.location.hash = '' }} syncBadge={badge} />
   if (boardId) {
     return <EditorPage key={boardId} id={boardId} lang={lang} setLang={setLang} badge={badge} />
@@ -87,6 +96,7 @@ export default function App() {
       lang={lang} setLang={setLang} email={session.user.email ?? ''} syncBadge={badge}
       onOpen={(id) => { window.location.hash = `#/g/${id}` }}
       onTeam={() => { window.location.hash = '#/team' }}
+      onTraining={() => { window.location.hash = '#/training' }}
       onLogout={logout}
       installPrompt={install ? () => { install.prompt(); setInstall(null) } : null}
     />

@@ -76,6 +76,28 @@ export interface RoleRow {
   dirty: 0 | 1
 }
 
+// Trainingsplaner: Training, gespeicherte Übung oder eigene Kategorie.
+// Der Inhalt steckt in "data" (siehe src/training/model.ts).
+export type TrainingKind = 'training' | 'exercise' | 'category'
+export interface TrainingDocRow {
+  id: string
+  kind: TrainingKind
+  team_id: string | null
+  data: Record<string, unknown>
+  updated_at: string
+  deleted: boolean
+  dirty: 0 | 1
+}
+
+// Eingefügte Übungsgrafik (als Bilddaten)
+export interface TrainingImageRow {
+  id: string
+  data: string
+  updated_at: string
+  deleted: boolean
+  dirty: 0 | 1
+}
+
 class LocalDb extends Dexie {
   folders!: Table<FolderRow, string>
   boards!: Table<BoardRow, string>
@@ -83,6 +105,8 @@ class LocalDb extends Dexie {
   playbooks!: Table<PlaybookRow, string>
   roles!: Table<RoleRow, string>
   teams!: Table<TeamRow, string>
+  tdocs!: Table<TrainingDocRow, string>
+  timages!: Table<TrainingImageRow, string>
   constructor() {
     super('taktiktafel')
     this.version(1).stores({
@@ -105,6 +129,17 @@ class LocalDb extends Dexie {
       playbooks: 'id, team_id, dirty, updated_at',
       roles: 'id, playbook_id, dirty, updated_at',
       teams: 'id, dirty, updated_at',
+    })
+    // Version 4: Trainingsplaner
+    this.version(4).stores({
+      folders: 'id, dirty, updated_at',
+      boards: 'id, folder_id, dirty, updated_at',
+      players: 'id, team_id, dirty, updated_at',
+      playbooks: 'id, team_id, dirty, updated_at',
+      roles: 'id, playbook_id, dirty, updated_at',
+      teams: 'id, dirty, updated_at',
+      tdocs: 'id, kind, team_id, dirty, updated_at',
+      timages: 'id, dirty, updated_at',
     })
   }
 }
@@ -164,7 +199,16 @@ export function saveTeam(t: Partial<TeamRow> & { id?: string }) {
   return upsert(db.teams, t, () => ({ id: '', name: '', short_name: null, kits: structuredClone(DEFAULT_KITS), deleted: false, updated_at: now(), dirty: 1 as const }))
 }
 
+export function saveTrainingDoc(d: Partial<TrainingDocRow> & { id?: string }) {
+  return upsert(db.tdocs, d, () => ({ id: '', kind: 'training' as const, team_id: null, data: {}, deleted: false, updated_at: now(), dirty: 1 as const }))
+}
+export async function saveTrainingImage(data: string): Promise<string> {
+  const row: TrainingImageRow = { id: uuid(), data, updated_at: now(), deleted: false, dirty: 1 }
+  await db.timages.put(row)
+  return row.id
+}
+
 // Beim Abmelden: alles Lokale löschen, damit die nächste Person nichts sieht
 export async function clearLocal() {
-  await Promise.all([db.folders.clear(), db.boards.clear(), db.players.clear(), db.playbooks.clear(), db.roles.clear(), db.teams.clear()])
+  await Promise.all([db.folders.clear(), db.boards.clear(), db.players.clear(), db.playbooks.clear(), db.roles.clear(), db.teams.clear(), db.tdocs.clear(), db.timages.clear()])
 }

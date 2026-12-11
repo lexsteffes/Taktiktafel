@@ -8,7 +8,7 @@
 // Bei einem Konflikt (auf zwei Geräten dasselbe geändert) gewinnt die neuere Änderung.
 
 import { supabase } from '../lib/supabase'
-import { db, type BoardRow, type FolderRow, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow } from './db'
+import { db, type BoardRow, type FolderRow, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow, type TrainingDocRow, type TrainingImageRow } from './db'
 import { DEFAULT_KITS } from '../model'
 
 export type SyncState = 'idle' | 'syncing' | 'offline' | 'error'
@@ -81,6 +81,7 @@ async function syncOnce() {
       id: r.id, folder_id: r.folder_id, playbook_id: r.playbook_id, title: r.title, kind: r.kind,
       data: r.data, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
     }))
+    await syncTraining(user)
     lastError = ''
     setState('idle')
   } catch (err) {
@@ -91,14 +92,46 @@ async function syncOnce() {
   }
 }
 
-// ---------- 1. Hochladen ----------
-type LocalTable = 'folders' | 'boards' | 'players' | 'playbooks' | 'roles' | 'teams'
-const remoteName = (t: LocalTable) => (t === 'roles' ? 'playbook_roles' : t)
+// ---------- Trainingsplaner ----------
+// Eigene Tabellen. Fehlen sie in der Cloud noch (SQL-Datei 06 nicht ausgeführt),
+// läuft der restliche Abgleich trotzdem normal weiter.
+export let trainingCloudMissing = false
+async function syncTraining(user: string) {
+  try {
+    await push('tdocs', await db.tdocs.where('dirty').equals(1).toArray(), (r: TrainingDocRow) => ({
+      id: r.id, kind: r.kind, team_id: r.team_id, data: r.data, updated_at: r.updated_at, deleted: r.deleted,
+    }))
+    // Bilder sind groß: einzeln hochladen
+    await push('timages', await db.timages.where('dirty').equals(1).toArray(), (r: TrainingImageRow) => ({
+      id: r.id, data: r.data, updated_at: r.updated_at, deleted: r.deleted,
+    }), 3)
+    await pull<TrainingDocRow>(user, 'tdocs', (r) => ({
+      id: r.id, kind: r.kind, team_id: r.team_id ?? null, data: r.data ?? {}, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
+    }))
+    await pull<TrainingImageRow>(user, 'timages', (r) => ({
+      id: r.id, data: r.data, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
+    }), 20)
+    trainingCloudMissing = false
+  } catch (err) {
+    const e = err as { code?: string; message?: string }
+    // Tabelle gibt es (noch) nicht
+    if (e.code === '42P01' || e.code === 'PGRST205' || /could not find the table/i.test(e.message ?? '')) {
+      trainingCloudMissing = true
+      return
+    }
+    throw err
+  }
+}
 
-async function push<R extends { id: string; updated_at: string }>(table: LocalTable, rows: R[], toRemote: (r: R) => object) {
+// ---------- 1. Hochladen ----------
+type LocalTable = 'folders' | 'boards' | 'players' | 'playbooks' | 'roles' | 'teams' | 'tdocs' | 'timages'
+const REMOTE: Partial<Record<LocalTable, string>> = { roles: 'playbook_roles', tdocs: 'training_docs', timages: 'training_images' }
+const remoteName = (t: LocalTable) => REMOTE[t] ?? t
+
+async function push<R extends { id: string; updated_at: string }>(table: LocalTable, rows: R[], toRemote: (r: R) => object, size = 50) {
   if (!rows.length) return
-  for (let i = 0; i < rows.length; i += 50) {
-    const chunk = rows.slice(i, i + 50)
+  for (let i = 0; i < rows.length; i += size) {
+    const chunk = rows.slice(i, i + size)
     const { error } = await supabase.from(remoteName(table)).upsert(chunk.map(toRemote), { onConflict: 'id' })
     if (error) throw error
     // nur als "erledigt" markieren, wenn sich die Zeile seitdem nicht wieder geändert hat
@@ -114,10 +147,10 @@ async function push<R extends { id: string; updated_at: string }>(table: LocalTa
 
 // ---------- 2. Herunterladen ----------
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function pull<R extends { id: string; updated_at: string; dirty: 0 | 1 }>(user: string, table: LocalTable, toLocal: (r: any) => R) {
+async function pull<R extends { id: string; updated_at: string; dirty: 0 | 1 }>(user: string, table: LocalTable, toLocal: (r: any) => R, limit = 200) {
   let since = localStorage.getItem(pullKey(user, table)) ?? '1970-01-01T00:00:00Z'
   for (;;) {
-    const { data, error } = await supabase.from(remoteName(table)).select('*').gt('synced_at', since).order('synced_at').limit(200)
+    const { data, error } = await supabase.from(remoteName(table)).select('*').gt('synced_at', since).order('synced_at').limit(limit)
     if (error) throw error
     if (!data?.length) break
     const local = db.table(table)
@@ -131,13 +164,13 @@ async function pull<R extends { id: string; updated_at: string; dirty: 0 | 1 }>(
     })
     since = data[data.length - 1].synced_at
     localStorage.setItem(pullKey(user, table), since)
-    if (data.length < 200) break
+    if (data.length < limit) break
   }
 }
 
 // Nach dem Abmelden vergessen, wie weit abgeglichen wurde
 export function resetSyncMarks(user: string) {
-  for (const t of ['folders', 'boards', 'players', 'playbooks', 'roles', 'teams']) localStorage.removeItem(pullKey(user, t))
+  for (const t of ['folders', 'boards', 'players', 'playbooks', 'roles', 'teams', 'tdocs', 'timages']) localStorage.removeItem(pullKey(user, t))
 }
 
 // ---------- Automatisch abgleichen ----------
