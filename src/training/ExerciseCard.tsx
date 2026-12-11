@@ -1,5 +1,4 @@
-// Eine Übung: Titel, Kategorie, Dauer, Grafik und Beschreibung.
-// Wird im Training und in der Übungsbibliothek verwendet.
+// Eine Übung: Titel, Dauer, Grafik und Beschreibung.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { db, type BoardRow, type PlayerRow, type RoleRow } from '../data/db'
 import { useLive } from '../data/useLive'
@@ -10,14 +9,13 @@ import { Pitch } from '../pitch/Pitch'
 import { BoardItem } from '../board/Objects'
 import { viewObjects } from '../anim/timeline'
 import { exportPNG } from '../export/exporter'
-import { blobFromClipboard, blobFromPaste, catOf, newCategory, storeImage, useImage } from './data'
-import { sanitize, type Cat, type Exercise } from './model'
+import { blobFromClipboard, blobFromPaste, storeImage, useImage } from './data'
+import { exColor, sanitize, type Exercise } from './model'
 import { Icon, Menu, Modal, toast } from './ui'
 
 interface Props {
   ex: Exercise
   lang: Lang
-  cats: Cat[]
   index?: number
   timeRange?: string
   onChange: (patch: Partial<Exercise>) => void
@@ -28,9 +26,8 @@ interface Props {
   onDelete?: () => void
 }
 
-export function ExerciseCard({ ex, lang, cats, index, timeRange, onChange, onMove, canUp, canDown, onDuplicate, onDelete }: Props) {
+export function ExerciseCard({ ex, lang, index, timeRange, onChange, onMove, canUp, canDown, onDuplicate, onDelete }: Props) {
   const T = (k: TextKey, v?: Record<string, string | number>) => t(k, lang, v)
-  const cat = catOf(cats, ex.cat, lang)
   const [busy, setBusy] = useState(false)
 
   const take = async (blob: Blob | null) => {
@@ -40,7 +37,7 @@ export function ExerciseCard({ ex, lang, cats, index, timeRange, onChange, onMov
   }
 
   return (
-    <div className="tp-ex" style={{ '--c': cat.color } as React.CSSProperties}
+    <div className="tp-ex" style={{ '--c': exColor(index ?? 0) } as React.CSSProperties}
       onPaste={(e) => { const b = blobFromPaste(e); if (b) { e.preventDefault(); take(b) } }}>
       <div className="tp-ex-head">
         {index != null && <span className="tp-ex-num">{String(index + 1).padStart(2, '0')}</span>}
@@ -55,7 +52,6 @@ export function ExerciseCard({ ex, lang, cats, index, timeRange, onChange, onMov
         </div>
       </div>
       <div className="tp-ex-meta">
-        <CategorySelect value={ex.cat} cats={cats} lang={lang} onPick={(cat) => onChange({ cat })} />
         <div className="tp-dur">
           <button type="button" className="tp-icon-btn" title="−5" onClick={() => onChange({ dur: Math.max(0, (Number(ex.dur) || 0) - 5) })}>−</button>
           <input inputMode="numeric" value={ex.dur} onChange={(e) => onChange({ dur: Math.max(0, Math.min(240, Number(e.target.value.replace(/\D/g, '')) || 0)) })} />
@@ -69,24 +65,6 @@ export function ExerciseCard({ ex, lang, cats, index, timeRange, onChange, onMov
         <RichText key={ex.id} html={ex.desc} lang={lang} onChange={(desc) => onChange({ desc })} />
       </div>
     </div>
-  )
-}
-
-/* ---------- Kategorie ---------- */
-function CategorySelect({ value, cats, lang, onPick }: { value: string; cats: Cat[]; lang: Lang; onPick: (id: string) => void }) {
-  const c = cats.find((x) => x.id === value)
-  return (
-    <select className={'tp-cat' + (c ? '' : ' empty')} style={{ '--c': c?.color ?? '#A1A6B0' } as React.CSSProperties} value={value}
-      onChange={async (e) => {
-        if (e.target.value !== '__new') return onPick(e.target.value)
-        const name = window.prompt(t('tr.categoryName', lang))?.trim()
-        if (name) onPick(await newCategory(name, cats))
-      }}>
-      <option value="">{t('tr.chooseCategory', lang)}</option>
-      {cats.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-      {value && !c && <option value={value}>{t('tr.deletedCat', lang)}</option>}
-      <option value="__new">{t('tr.newCategory', lang)}</option>
-    </select>
   )
 }
 

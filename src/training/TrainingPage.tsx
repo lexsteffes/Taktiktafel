@@ -1,17 +1,17 @@
-// Trainingsplaner: Liste der Trainings, Übungsbibliothek und der Editor für ein Training.
+// Trainingsplaner: Liste der Trainings und der Editor für ein Training.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { db, saveTrainingDoc, type PlayerRow, type TeamRow, type TrainingDocRow } from '../data/db'
 import { useLive } from '../data/useLive'
 import { trainingCloudMissing } from '../data/sync'
 import { t, type Lang, type TextKey } from '../i18n'
-import { catOf, changed, useCats } from './data'
+import { changed } from './data'
 import { ExerciseCard } from './ExerciseCard'
 import { PrintPreview } from './PrintPreview'
 import {
-  EMPTY_TRAINING, attCounts, fmtDate, isoToday, localeOf, parseIso, posGroup, sortPlayers, timeRanges, totalMin, uid,
-  type AttStatus, type CategoryData, type Exercise, type TrainingData,
+  EMPTY_TRAINING, GROUP_COLORS, attCounts, autoSplit, exColor, fmtDate, isoToday, localeOf, parseIso, posGroup, sortPlayers, timeRanges, totalMin, uid,
+  type AttStatus, type Exercise, type Group, type TrainingData,
 } from './model'
-import { Icon, Menu, Modal, toast } from './ui'
+import { Icon, Menu, toast } from './ui'
 import './training.css'
 
 type TT = (k: TextKey, v?: Record<string, string | number>) => string
@@ -64,7 +64,6 @@ function CloudHint({ T }: { T: TT }) {
 export function TrainingPage({ lang, syncBadge }: { lang: Lang; syncBadge: React.ReactNode }) {
   const T: TT = (k, v) => t(k, lang, v)
   const { teams, team, pick } = useTeam()
-  const [catsOpen, setCatsOpen] = useState(false)
 
   return (
     <div className="tp">
@@ -80,21 +79,18 @@ export function TrainingPage({ lang, syncBadge }: { lang: Lang; syncBadge: React
         )}
         <div className="topbar-actions">
           {syncBadge}
-          <button className="tp-icon-btn" title={T('tr.categories')} onClick={() => setCatsOpen(true)}><Icon name="tag" size={18} /></button>
         </div>
       </header>
       <div className="tp-scroll">
         <CloudHint T={T} />
         <TrainingList lang={lang} team={team} />
       </div>
-      {catsOpen && <CategoriesModal lang={lang} onClose={() => setCatsOpen(false)} />}
     </div>
   )
 }
 
 function TrainingList({ lang, team }: { lang: Lang; team: TeamRow | null }) {
   const T: TT = (k, v) => t(k, lang, v)
-  const cats = useCats(lang)
   const rows = useLive(() => db.tdocs.where('kind').equals('training').toArray(), [], [] as TrainingDocRow[])
   const players = usePlayers(team?.id ?? null)
   const list = rows.filter((r) => !r.deleted && (!team || !r.team_id || r.team_id === team.id))
@@ -118,7 +114,7 @@ function TrainingList({ lang, team }: { lang: Lang; team: TeamRow | null }) {
         </div>
         <div className="tp-row-info">
           <b>{d.focus || T('tr.noFocus')}</b>
-          <div className="tp-strip">{d.exercises.map((e) => <span key={e.id} style={{ background: catOf(cats, e.cat, lang).color, flex: Math.max(1, Number(e.dur) || 1) }} />)}</div>
+          <div className="tp-strip">{d.exercises.map((e, i) => <span key={e.id} style={{ background: exColor(i), flex: Math.max(1, Number(e.dur) || 1) }} />)}</div>
           <small className="tp-muted">{[d.start, T('tr.minutes', { n: totalMin(d) }), T('tr.exCount', { n: d.exercises.length }), d.place].filter(Boolean).join(' · ')}</small>
         </div>
         <div className="tp-row-att">
@@ -155,44 +151,6 @@ function TrainingList({ lang, team }: { lang: Lang; team: TeamRow | null }) {
   )
 }
 
-/* ---------- Kategorien verwalten ---------- */
-function CategoriesModal({ lang, onClose }: { lang: Lang; onClose: () => void }) {
-  const T: TT = (k, v) => t(k, lang, v)
-  const cats = useCats(lang)
-  const own = cats.filter((c) => !c.builtin)
-  const rows = useLive(() => db.tdocs.where('kind').equals('category').toArray(), [], [] as TrainingDocRow[])
-  const set = async (id: string, p: Partial<CategoryData>) => {
-    const r = rows.find((x) => x.id === id)
-    if (!r) return
-    await saveTrainingDoc({ id, data: { ...r.data, ...p } }); changed()
-  }
-  const add = async () => {
-    const name = window.prompt(T('tr.categoryName'))?.trim()
-    if (!name) return
-    const { newCategory } = await import('./data')
-    await newCategory(name, cats)
-  }
-  return (
-    <Modal title={T('tr.categories')} onClose={onClose}>
-      <div className="tp-field-label">{T('tr.builtinCats')}</div>
-      <div className="tp-cat-chips">
-        {cats.filter((c) => c.builtin).map((c) => <span key={c.id} className="tp-cat-chip"><i className="tp-dot" style={{ background: c.color }} />{c.name}</span>)}
-      </div>
-      <div className="tp-field-label">{T('tr.customCats')}</div>
-      {own.map((c) => (
-        <div key={c.id} className="tp-cat-row">
-          <input type="color" value={c.color} onChange={(e) => set(c.id, { color: e.target.value })} />
-          <input className="tp-input" defaultValue={c.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== c.name) set(c.id, { name: v }) }} />
-          <button type="button" className="tp-icon-btn danger" title={T('action.delete')} onClick={async () => {
-            if (window.confirm(T('tr.confirmDeleteCat', { name: c.name }))) { await saveTrainingDoc({ id: c.id, deleted: true }); changed() }
-          }}><Icon name="trash" /></button>
-        </div>
-      ))}
-      <button type="button" className="tp-btn" onClick={add}><Icon name="plus" />{T('tr.addCategory')}</button>
-    </Modal>
-  )
-}
-
 /* =====================================================================
    Editor für ein Training
    ===================================================================== */
@@ -200,7 +158,6 @@ export function TrainingEditor({ id, lang, syncBadge }: { id: string; lang: Lang
   const T: TT = (k, v) => t(k, lang, v)
   const row = useLive(() => db.tdocs.get(id).then((r) => r ?? null), [id], undefined as TrainingDocRow | null | undefined)
   const teams = useLive(() => db.teams.toArray().then((a) => a.filter((x) => !x.deleted)), [], [] as TeamRow[])
-  const cats = useCats(lang)
   const [doc, setDoc] = useState<TrainingData | null>(null)
   const [teamId, setTeamId] = useState<string | null>(null)
   const [preview, setPreview] = useState(false)
@@ -249,7 +206,7 @@ export function TrainingEditor({ id, lang, syncBadge }: { id: string; lang: Lang
   const mins = totalMin(doc)
   const ranges = timeRanges(doc)
   const addExercise = (e?: Partial<Exercise>) => update((d) => ({
-    ...d, exercises: [...d.exercises, { id: uid(), title: '', cat: d.exercises.length ? '' : 'warmup', dur: 15, img: null, desc: '', ...e }],
+    ...d, exercises: [...d.exercises, { id: uid(), title: '', dur: 15, img: null, desc: '', ...e }],
   }))
 
   return (
@@ -303,11 +260,12 @@ export function TrainingEditor({ id, lang, syncBadge }: { id: string; lang: Lang
 
           <aside className="tp-att-col">
             <AttendancePanel doc={doc} players={players} lang={lang} onChange={(att) => set({ att })} />
+            {players.length > 0 && <GroupsPanel doc={doc} players={players} lang={lang} onChange={set} />}
           </aside>
 
           <section className="tp-ex-list">
             {doc.exercises.map((e, i) => (
-              <ExerciseCard key={e.id} ex={e} lang={lang} cats={cats} index={i} timeRange={ranges[i]}
+              <ExerciseCard key={e.id} ex={e} lang={lang} index={i} timeRange={ranges[i]}
                 onChange={(p) => setEx(i, p)}
                 canUp={i > 0} canDown={i < doc.exercises.length - 1}
                 onMove={(dir) => update((d) => { const xs = [...d.exercises]; const [x] = xs.splice(i, 1); xs.splice(i + dir, 0, x); return { ...d, exercises: xs } })}
@@ -322,7 +280,7 @@ export function TrainingEditor({ id, lang, syncBadge }: { id: string; lang: Lang
         </div>
       </div>
 
-      {preview && <PrintPreview training={doc} teamName={team?.name ?? ''} players={players} cats={cats} lang={lang} onClose={() => setPreview(false)} />}
+      {preview && <PrintPreview training={doc} teamName={team?.name ?? ''} players={players} lang={lang} onClose={() => setPreview(false)} />}
     </div>
   )
 }
@@ -383,6 +341,110 @@ function AttendancePanel({ doc, players, lang, onChange }: { doc: TrainingData; 
           )
         })}
       </div>
+    </div>
+  )
+}
+
+/* ---------- Gruppen ---------- */
+// Anwesende auf Gruppen verteilen (z. B. nach Leibchenfarbe). Im PDF steht die Anwesenheit dann nach Gruppen.
+function GroupsPanel({ doc, players, lang, onChange }: { doc: TrainingData; players: PlayerRow[]; lang: Lang; onChange: (p: Partial<TrainingData>) => void }) {
+  const T: TT = (k, v) => t(k, lang, v)
+  const groups = doc.groups ?? []
+  const here = sortPlayers(players).filter((p) => ['yes', 'maybe'].includes(doc.att[p.id]?.s ?? ''))
+  const gOf = (pid: string) => groups.find((g) => g.id === doc.att[pid]?.g)?.id ?? ''
+  const withGroups = (att: TrainingData['att'], gs: Group[]) => onChange({ att, groups: gs })
+
+  const create = (n: number) => {
+    const gs = Array.from({ length: n }, (_, i) => ({ id: uid(), name: T('tr.groupN', { n: i + 1 }), color: GROUP_COLORS[i % GROUP_COLORS.length] }))
+    withGroups(assign(doc.att, autoSplit(here, gs.map((g) => g.id))), gs)
+  }
+  const assign = (att: TrainingData['att'], map: Record<string, string>) => {
+    const next = { ...att }
+    for (const p of here) next[p.id] = { ...(next[p.id] ?? { s: '' }), g: map[p.id] || undefined }
+    return next
+  }
+  const setG = (pid: string, gid: string) => {
+    const cur = doc.att[pid] ?? { s: '' as AttStatus }
+    onChange({ att: { ...doc.att, [pid]: { ...cur, g: cur.g === gid ? undefined : gid } } })
+  }
+  const editGroup = (id: string, p: Partial<Group>) => onChange({ groups: groups.map((g) => (g.id === id ? { ...g, ...p } : g)) })
+  const addGroup = () => {
+    const used = new Set(groups.map((g) => g.color))
+    const color = GROUP_COLORS.find((c) => !used.has(c)) ?? GROUP_COLORS[groups.length % GROUP_COLORS.length]
+    onChange({ groups: [...groups, { id: uid(), name: T('tr.groupN', { n: groups.length + 1 }), color }] })
+  }
+  const removeGroup = (id: string) => {
+    const att = { ...doc.att }
+    for (const k of Object.keys(att)) if (att[k].g === id) att[k] = { ...att[k], g: undefined }
+    withGroups(att, groups.filter((g) => g.id !== id))
+  }
+  const nextColor = (c: string) => GROUP_COLORS[(GROUP_COLORS.indexOf(c) + 1) % GROUP_COLORS.length]
+
+  return (
+    <div className="tp-card tp-grp">
+      <div className="tp-att-head">
+        <h3>{T('tr.groups')}</h3>
+        {groups.length > 0 && <span className="tp-muted small">{T('tr.groupsCount', { n: here.length })}</span>}
+      </div>
+      {!groups.length ? (
+        <div className="tp-grp-start">
+          <p className="tp-muted small">{T('tr.groupsHint')}</p>
+          <div className="tp-grp-quick">
+            {[2, 3, 4].map((n) => (
+              <button key={n} type="button" className="tp-btn small" disabled={!here.length} onClick={() => create(n)}>{T('tr.nGroups', { n })}</button>
+            ))}
+          </div>
+          {!here.length && <p className="tp-muted small">{T('tr.groupsNeedAtt')}</p>}
+        </div>
+      ) : (
+        <>
+          <div className="tp-grp-list">
+            {groups.map((g) => {
+              const members = here.filter((p) => gOf(p.id) === g.id)
+              return (
+                <div key={g.id} className="tp-grp-box" style={{ '--g': g.color } as React.CSSProperties}>
+                  <div className="tp-grp-head">
+                    <button type="button" className="tp-grp-dot" title={T('tr.groupColor')} onClick={() => editGroup(g.id, { color: nextColor(g.color) })} />
+                    <input className="tp-grp-name" value={g.name} onChange={(e) => editGroup(g.id, { name: e.target.value })} />
+                    <span className="tp-grp-n">{members.length}</span>
+                    <button type="button" className="tp-icon-btn" title={T('tr.removeGroup')} onClick={() => removeGroup(g.id)}><Icon name="x" size={14} /></button>
+                  </div>
+                  <div className="tp-grp-names">{members.length ? members.map((p) => p.name).join(', ') : <span className="tp-muted">–</span>}</div>
+                </div>
+              )
+            })}
+          </div>
+          <div className="tp-att-quick">
+            <button type="button" className="tp-btn small" disabled={!here.length} onClick={() => {
+              if (!here.some((p) => gOf(p.id)) || window.confirm(T('tr.confirmShuffle'))) withGroups(assign(doc.att, autoSplit(here, groups.map((g) => g.id))), groups)
+            }}><Icon name="shuffle" size={14} />{T('tr.shuffle')}</button>
+            {groups.length < GROUP_COLORS.length && <button type="button" className="tp-btn small ghost" onClick={addGroup}><Icon name="plus" size={14} />{T('tr.addGroup')}</button>}
+            <button type="button" className="tp-btn small ghost" onClick={() => {
+              if (!window.confirm(T('tr.confirmNoGroups'))) return
+              const att = { ...doc.att }
+              for (const k of Object.keys(att)) if (att[k].g) att[k] = { ...att[k], g: undefined }
+              withGroups(att, [])
+            }}>{T('tr.removeGroups')}</button>
+          </div>
+          <div className="tp-grp-assign">
+            {here.map((p) => {
+              const cur = gOf(p.id)
+              return (
+                <div key={p.id} className="tp-grp-row">
+                  <span className={'tp-pos g-' + posGroup(p.position)}>{p.position || (p.number ?? '')}</span>
+                  <span className="tp-att-name">{p.name || '—'}</span>
+                  <span className="tp-grp-pick">
+                    {groups.map((g) => (
+                      <button key={g.id} type="button" title={g.name} className={cur === g.id ? 'on' : ''} style={{ '--g': g.color } as React.CSSProperties} onClick={() => setG(p.id, g.id)} />
+                    ))}
+                  </span>
+                </div>
+              )
+            })}
+            {!here.length && <p className="tp-muted small">{T('tr.groupsNeedAtt')}</p>}
+          </div>
+        </>
+      )}
     </div>
   )
 }

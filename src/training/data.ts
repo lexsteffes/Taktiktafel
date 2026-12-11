@@ -1,35 +1,10 @@
-// Trainingsplaner: Zugriff auf die lokale Datenbank (Kategorien, Bilder).
-import { useMemo } from 'react'
-import { db, saveTrainingDoc, saveTrainingImage, type TrainingDocRow } from '../data/db'
+// Trainingsplaner: Zugriff auf die lokale Datenbank (Bilder).
+import { db, saveTrainingImage } from '../data/db'
 import { useLive } from '../data/useLive'
 import { scheduleSync } from '../data/sync'
 import { t, type Lang } from '../i18n'
-import { BUILTIN_CATS, CAT_PALETTE, type Cat, type CategoryData } from './model'
 
 export const changed = () => scheduleSync(800)
-
-/** Alle Kategorien: erst die eingebauten, dann die eigenen. */
-export function useCats(lang: Lang): Cat[] {
-  const custom = useLive(() => db.tdocs.where('kind').equals('category').toArray(), [], [] as TrainingDocRow[])
-  return useMemo(() => [
-    ...BUILTIN_CATS.map((c) => ({ id: c.id, name: t(c.key, lang), color: c.color, builtin: true })),
-    ...custom.filter((c) => !c.deleted)
-      .map((c) => ({ row: c, d: c.data as unknown as CategoryData }))
-      .sort((a, b) => (a.d.order ?? 0) - (b.d.order ?? 0) || a.d.name.localeCompare(b.d.name))
-      .map(({ row, d }) => ({ id: row.id, name: d.name, color: d.color, builtin: false })),
-  ], [custom, lang])
-}
-
-export function catOf(cats: Cat[], id: string, lang: Lang): Cat {
-  return cats.find((c) => c.id === id) ?? { id, name: t(id ? 'tr.deletedCat' : 'tr.noCategory', lang), color: '#A1A6B0', builtin: true }
-}
-
-export async function newCategory(name: string, cats: Cat[]): Promise<string> {
-  const own = cats.filter((c) => !c.builtin).length
-  const row = await saveTrainingDoc({ kind: 'category', data: { name, color: CAT_PALETTE[own % CAT_PALETTE.length], order: own } })
-  changed()
-  return row.id
-}
 
 /* ---------- Bilder ---------- */
 

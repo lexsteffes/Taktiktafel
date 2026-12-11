@@ -3,19 +3,21 @@
 // dazu die Anwesenheit der Spielerinnen.
 
 import type { PlayerRow } from '../data/db'
-import type { TextKey } from '../i18n'
 
 export interface Exercise {
   id: string
   title: string
-  cat: string          // Kategorie (eingebaut, z. B. "warmup", oder ID einer eigenen)
+  cat?: string         // früher: Kategorie (wird nicht mehr angezeigt)
   dur: number          // Dauer in Minuten
   img: string | null   // ID der Grafik (Tabelle training_images)
   desc: string         // Beschreibung (einfaches HTML: fett, kursiv, Listen)
 }
 
 export type AttStatus = '' | 'yes' | 'no' | 'maybe'
-export interface Attendance { s: AttStatus; r?: string }
+export interface Attendance { s: AttStatus; r?: string; g?: string }   // g = Gruppe
+
+/** Gruppe fürs Training (z. B. nach Leibchenfarbe) */
+export interface Group { id: string; name: string; color: string }
 
 export interface TrainingData {
   date: string         // JJJJ-MM-TT
@@ -24,27 +26,18 @@ export interface TrainingData {
   focus: string
   notes: string
   exercises: Exercise[]
-  att: Record<string, Attendance>   // Spielerin-ID -> Rückmeldung
+  att: Record<string, Attendance>   // Spielerin-ID -> Rückmeldung (+ Gruppe)
+  groups?: Group[]
 }
-
-export interface CategoryData { name: string; color: string; order: number }
 
 export const EMPTY_TRAINING: TrainingData = { date: '', start: '18:00', place: '', focus: '', notes: '', exercises: [], att: {} }
 
-// Eingebaute Kategorien (Namen kommen aus den Übersetzungen)
-export const BUILTIN_CATS: { id: string; color: string; key: TextKey }[] = [
-  { id: 'warmup', color: '#F59E0B', key: 'tr.cat.warmup' },
-  { id: 'koord', color: '#8B5CF6', key: 'tr.cat.koord' },
-  { id: 'technik', color: '#0EA5E9', key: 'tr.cat.technik' },
-  { id: 'spielform', color: '#16A34A', key: 'tr.cat.spielform' },
-  { id: 'taktik', color: '#2563EB', key: 'tr.cat.taktik' },
-  { id: 'abschluss', color: '#DC2626', key: 'tr.cat.abschluss' },
-  { id: 'athletik', color: '#DB2777', key: 'tr.cat.athletik' },
-  { id: 'cooldown', color: '#64748B', key: 'tr.cat.cooldown' },
-]
-export const CAT_PALETTE = ['#0D9488', '#DB2777', '#CA8A04', '#4F46E5', '#EA580C', '#059669', '#7C3AED', '#0284C7']
+// Farben der Übungen (nach Reihenfolge) für Zeitleiste und Karten
+const EX_COLORS = ['#F59E0B', '#8B5CF6', '#0EA5E9', '#16A34A', '#2563EB', '#DC2626', '#DB2777', '#0D9488']
+export const exColor = (i: number) => EX_COLORS[((i % EX_COLORS.length) + EX_COLORS.length) % EX_COLORS.length]
 
-export interface Cat { id: string; name: string; color: string; builtin: boolean }
+// Gruppenfarben = typische Leibchenfarben
+export const GROUP_COLORS = ['#DC2626', '#2563EB', '#EAB308', '#16A34A', '#EA580C', '#7C3AED', '#DB2777', '#64748B']
 
 export const uid = () => crypto.randomUUID()
 
@@ -142,3 +135,22 @@ export function sanitize(html: string) {
   return tpl.innerHTML
 }
 export const isEmptyHtml = (html: string) => !String(html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;|​/g, '').trim()
+
+/** Anwesende gleichmäßig auf die Gruppen verteilen – Positionen werden gemischt verteilt
+ *  (Torhüterinnen zuerst, dann Abwehr, Mittelfeld, Angriff), innerhalb der Position zufällig. */
+export function autoSplit(players: PlayerRow[], groupIds: string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!groupIds.length) return out
+  const size = groupIds.map(() => 0)
+  const shuffled = [...players].sort(() => Math.random() - 0.5)
+  for (const g of POS_GROUPS) {
+    for (const p of shuffled.filter((x) => posGroup(x.position) === g)) {
+      // in die kleinste Gruppe (bei Gleichstand zufällig)
+      const min = Math.min(...size)
+      const cand = size.map((n, i) => (n === min ? i : -1)).filter((i) => i >= 0)
+      const k = cand[Math.floor(Math.random() * cand.length)]
+      out[p.id] = groupIds[k]; size[k]++
+    }
+  }
+  return out
+}
