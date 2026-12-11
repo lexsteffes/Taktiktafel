@@ -268,6 +268,9 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
 
   const onObjectDown = (e: RPointerEvent, obj: BoardObject) => {
     if (tool.includes(':')) return // beim Zeichnen darf man auch über Spielerinnen ziehen
+    // Mit einem Setz-Werkzeug (Spielerin, Ball, Material …) sind Zonen und Linien "durchlässig":
+    // der Tipp geht an das Spielfeld weiter und setzt das neue Objekt, statt die Zone zu greifen.
+    if (tool !== 'select' && (obj.kind === 'zone' || obj.kind === 'line')) return
     e.stopPropagation()
     setFlyout(null)
     if (!panelOpen) autoOpened.current = true
