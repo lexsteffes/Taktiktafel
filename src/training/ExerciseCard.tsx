@@ -25,11 +25,10 @@ interface Props {
   canUp?: boolean
   canDown?: boolean
   onDuplicate?: () => void
-  onSaveLib?: () => void
   onDelete?: () => void
 }
 
-export function ExerciseCard({ ex, lang, cats, index, timeRange, onChange, onMove, canUp, canDown, onDuplicate, onSaveLib, onDelete }: Props) {
+export function ExerciseCard({ ex, lang, cats, index, timeRange, onChange, onMove, canUp, canDown, onDuplicate, onDelete }: Props) {
   const T = (k: TextKey, v?: Record<string, string | number>) => t(k, lang, v)
   const cat = catOf(cats, ex.cat, lang)
   const [busy, setBusy] = useState(false)
@@ -51,7 +50,6 @@ export function ExerciseCard({ ex, lang, cats, index, timeRange, onChange, onMov
           {onMove && <button type="button" className="tp-icon-btn" title={T('tr.moveDown')} disabled={!canDown} onClick={() => onMove(1)}><Icon name="down" /></button>}
           <Menu items={[
             onDuplicate && { label: T('action.duplicate'), icon: 'copy', onClick: onDuplicate },
-            onSaveLib && { label: T('tr.saveLib'), icon: 'book', onClick: onSaveLib },
             onDelete && { label: T('action.delete'), icon: 'trash', danger: true, onClick: onDelete },
           ]} />
         </div>

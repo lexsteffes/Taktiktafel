@@ -18,7 +18,6 @@ type TT = (k: TextKey, v?: Record<string, string | number>) => string
 
 const go = (hash: string) => { window.location.hash = hash }
 const asTraining = (d: Record<string, unknown> | undefined): TrainingData => ({ ...EMPTY_TRAINING, ...(d as Partial<TrainingData>), att: { ...((d?.att as TrainingData['att']) ?? {}) }, exercises: [...((d?.exercises as Exercise[]) ?? [])] })
-const asExercise = (r: TrainingDocRow): Exercise => ({ id: r.id, title: '', cat: '', dur: 15, img: null, desc: '', ...(r.data as Partial<Exercise>) })
 
 /** Mannschaften + gewählte Mannschaft (gleiche Auswahl wie im Kader) */
 function useTeam() {
@@ -60,13 +59,10 @@ function CloudHint({ T }: { T: TT }) {
 }
 
 /* =====================================================================
-   Übersicht: Trainings + Übungsbibliothek
+   Übersicht: alle Trainings der Mannschaft
    ===================================================================== */
 export function TrainingPage({ lang, syncBadge }: { lang: Lang; syncBadge: React.ReactNode }) {
   const T: TT = (k, v) => t(k, lang, v)
-  type Tab = 'list' | 'library'
-  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('taktiktafel.trtab') as Tab) || 'list')
-  const pickTab = (x: Tab) => { setTab(x); try { localStorage.setItem('taktiktafel.trtab', x) } catch { /* egal */ } }
   const { teams, team, pick } = useTeam()
   const [catsOpen, setCatsOpen] = useState(false)
 
@@ -82,10 +78,6 @@ export function TrainingPage({ lang, syncBadge }: { lang: Lang; syncBadge: React
             {teams.map((x) => <option key={x.id} value={x.id}>{x.name || T('team.defaultName')}</option>)}
           </select>
         )}
-        <div className="tabs inline">
-          <button className={tab === 'list' ? 'on' : ''} onClick={() => pickTab('list')}>{T('tr.trainings')}</button>
-          <button className={tab === 'library' ? 'on' : ''} onClick={() => pickTab('library')}>{T('tr.exercises')}</button>
-        </div>
         <div className="topbar-actions">
           {syncBadge}
           <button className="tp-icon-btn" title={T('tr.categories')} onClick={() => setCatsOpen(true)}><Icon name="tag" size={18} /></button>
@@ -93,7 +85,7 @@ export function TrainingPage({ lang, syncBadge }: { lang: Lang; syncBadge: React
       </header>
       <div className="tp-scroll">
         <CloudHint T={T} />
-        {tab === 'list' ? <TrainingList lang={lang} team={team} /> : <ExerciseLibrary lang={lang} />}
+        <TrainingList lang={lang} team={team} />
       </div>
       {catsOpen && <CategoriesModal lang={lang} onClose={() => setCatsOpen(false)} />}
     </div>
@@ -163,119 +155,6 @@ function TrainingList({ lang, team }: { lang: Lang; team: TeamRow | null }) {
   )
 }
 
-/* ---------- Übungsbibliothek ---------- */
-function useExercises() {
-  const rows = useLive(() => db.tdocs.where('kind').equals('exercise').toArray(), [], [] as TrainingDocRow[])
-  return useMemo(() => rows.filter((r) => !r.deleted).map(asExercise).sort((a, b) => (a.title || '').localeCompare(b.title || '')), [rows])
-}
-function matches(e: Exercise, q: string, cat: string) {
-  return (!cat || e.cat === cat) && (!q || (e.title + ' ' + e.desc.replace(/<[^>]*>/g, ' ')).toLowerCase().includes(q.toLowerCase()))
-}
-export async function saveToLibrary(e: Exercise, lang: Lang) {
-  const { id: _id, ...rest } = e
-  void _id
-  await saveTrainingDoc({ kind: 'exercise', data: rest as unknown as Record<string, unknown> })
-  changed()
-  toast(t('tr.savedLib', lang))
-}
-
-function ExerciseLibrary({ lang }: { lang: Lang }) {
-  const T: TT = (k, v) => t(k, lang, v)
-  const cats = useCats(lang)
-  const items = useExercises()
-  const [q, setQ] = useState('')
-  const [cat, setCat] = useState('')
-  const [fresh, setFresh] = useState<string | null>(null)
-  const shown = items.filter((e) => e.id === fresh || matches(e, q, cat))
-  const add = async () => {
-    const row = await saveTrainingDoc({ kind: 'exercise', data: { title: '', cat: '', dur: 15, img: null, desc: '' } })
-    changed(); setQ(''); setCat(''); setFresh(row.id)
-  }
-  return (
-    <div className="tp-page">
-      <div className="tp-page-head">
-        <div><div className="tp-kicker">{T('tr.nav')}</div><h1>{T('tr.exercises')}</h1></div>
-        <button className="primary" onClick={add}>+ {T('tr.newExercise')}</button>
-      </div>
-      <div className="tp-filter">
-        <input className="tp-input" type="search" placeholder={T('tr.search')} value={q} onChange={(e) => setQ(e.target.value)} />
-        <select className="tp-input" value={cat} onChange={(e) => setCat(e.target.value)}>
-          <option value="">{T('tr.allCats')}</option>
-          {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </div>
-      {!shown.length && <div className="tp-empty"><Icon name="book" size={30} /><p>{items.length ? T('tr.nothing') : T('tr.libEmpty')}</p></div>}
-      <div className="tp-ex-list">
-        {(fresh ? [...shown.filter((e) => e.id === fresh), ...shown.filter((e) => e.id !== fresh)] : shown).map((e) => <LibItem key={e.id} ex={e} cats={cats} lang={lang} />)}
-      </div>
-    </div>
-  )
-}
-
-function LibItem({ ex, cats, lang }: { ex: Exercise; cats: ReturnType<typeof useCats>; lang: Lang }) {
-  const [local, setLocal] = useState(ex)
-  const timer = useRef<number | undefined>(undefined)
-  const latest = useRef(local)
-  const flush = useCallback(() => {
-    if (timer.current === undefined) return
-    window.clearTimeout(timer.current); timer.current = undefined
-    const { id, ...rest } = latest.current
-    saveTrainingDoc({ id, data: rest as unknown as Record<string, unknown> }).then(changed)
-  }, [])
-  useEffect(() => { if (timer.current === undefined) { setLocal(ex); latest.current = ex } }, [ex])
-  useEffect(() => flush, [flush])
-  const onChange = (p: Partial<Exercise>) => {
-    const next = { ...latest.current, ...p }
-    latest.current = next; setLocal(next)
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => { timer.current = 0; flush() }, 400)
-  }
-  return (
-    <ExerciseCard ex={local} lang={lang} cats={cats} onChange={onChange}
-      onDuplicate={() => saveToLibrary({ ...local, title: `${local.title} ${t('tr.copy', lang)}`.trim() }, lang)}
-      onDelete={async () => { if (window.confirm(t('tr.confirmDeleteEx', lang, { name: local.title || '?' }))) { await saveTrainingDoc({ id: ex.id, deleted: true }); changed() } }} />
-  )
-}
-
-function PickFromLibrary({ lang, onPick, onClose }: { lang: Lang; onPick: (e: Exercise) => void; onClose: () => void }) {
-  const T: TT = (k, v) => t(k, lang, v)
-  const cats = useCats(lang)
-  const items = useExercises()
-  const [q, setQ] = useState('')
-  const [cat, setCat] = useState('')
-  const shown = items.filter((e) => matches(e, q, cat))
-  return (
-    <Modal title={T('tr.fromLibrary')} onClose={onClose} wide>
-      <div className="tp-filter">
-        <input className="tp-input" type="search" placeholder={T('tr.search')} value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-        <select className="tp-input" value={cat} onChange={(e) => setCat(e.target.value)}>
-          <option value="">{T('tr.allCats')}</option>
-          {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </div>
-      <div className="tp-pick-list">
-        {!shown.length && <p className="tp-muted">{items.length ? T('tr.nothing') : T('tr.libEmptyPick')}</p>}
-        {shown.map((e) => {
-          const c = catOf(cats, e.cat, lang)
-          return (
-            <button key={e.id} type="button" className="tp-pick-row" onClick={() => onPick(e)}>
-              <LibThumb id={e.img} />
-              <span className="tp-pick-text">
-                <b>{e.title || '—'}</b>
-                <span><i className="tp-dot" style={{ background: c.color }} /> {c.name} · {T('tr.minutes', { n: e.dur })}</span>
-              </span>
-            </button>
-          )
-        })}
-      </div>
-    </Modal>
-  )
-}
-function LibThumb({ id }: { id: string | null }) {
-  const src = useLive(() => (id ? db.timages.get(id).then((r) => r?.data ?? null) : Promise.resolve(null)), [id], null as string | null)
-  return <span className="tp-thumb">{src ? <img src={src} alt="" /> : <Icon name="image" />}</span>
-}
-
 /* ---------- Kategorien verwalten ---------- */
 function CategoriesModal({ lang, onClose }: { lang: Lang; onClose: () => void }) {
   const T: TT = (k, v) => t(k, lang, v)
@@ -325,7 +204,6 @@ export function TrainingEditor({ id, lang, syncBadge }: { id: string; lang: Lang
   const [doc, setDoc] = useState<TrainingData | null>(null)
   const [teamId, setTeamId] = useState<string | null>(null)
   const [preview, setPreview] = useState(false)
-  const [picking, setPicking] = useState(false)
   const latest = useRef<TrainingData | null>(null)
   const lastWrite = useRef('')
   const timer = useRef<number | undefined>(undefined)
@@ -434,19 +312,16 @@ export function TrainingEditor({ id, lang, syncBadge }: { id: string; lang: Lang
                 canUp={i > 0} canDown={i < doc.exercises.length - 1}
                 onMove={(dir) => update((d) => { const xs = [...d.exercises]; const [x] = xs.splice(i, 1); xs.splice(i + dir, 0, x); return { ...d, exercises: xs } })}
                 onDuplicate={() => update((d) => { const xs = [...d.exercises]; xs.splice(i + 1, 0, { ...e, id: uid() }); return { ...d, exercises: xs } })}
-                onSaveLib={() => saveToLibrary(e, lang)}
                 onDelete={() => { if (window.confirm(T('tr.confirmDeleteEx', { name: e.title || String(i + 1) }))) update((d) => ({ ...d, exercises: d.exercises.filter((x) => x.id !== e.id) })) }} />
             ))}
           </section>
 
           <div className="tp-add-row">
             <button type="button" className="tp-btn add" onClick={() => addExercise()}><Icon name="plus" />{T('tr.addExercise')}</button>
-            <button type="button" className="tp-btn add" onClick={() => setPicking(true)}><Icon name="book" />{T('tr.fromLibrary')}</button>
           </div>
         </div>
       </div>
 
-      {picking && <PickFromLibrary lang={lang} onClose={() => setPicking(false)} onPick={(e) => { setPicking(false); addExercise({ title: e.title, cat: e.cat, dur: e.dur, img: e.img, desc: e.desc }) }} />}
       {preview && <PrintPreview training={doc} teamName={team?.name ?? ''} players={players} cats={cats} lang={lang} onClose={() => setPreview(false)} />}
     </div>
   )
