@@ -293,3 +293,11 @@ input[type='range'], .switch input { accent-color: var(--accent); }
   background: var(--surface, #fff); border-radius: 16px; box-shadow: var(--shadow); padding: 8px 10px 8px 16px; max-width: calc(100% - 24px); }
 .crop-bar span { font-size: 13px; font-weight: 600; margin-right: 4px; }
 @media (min-width: 700px) { .crop-bar { flex-wrap: nowrap; white-space: nowrap; width: max-content; } }
+
+/* Zoom */
+.zoom-ctl { position: absolute; left: 12px; top: 12px; z-index: 20; display: flex; align-items: center; background: rgba(255,255,255,.92); border-radius: 12px; box-shadow: var(--shadow); padding: 3px; }
+.zoom-ctl button { border: 0; background: none; min-width: 34px; height: 32px; border-radius: 9px; font-size: 18px; font-weight: 700; color: var(--text); }
+.zoom-ctl button.zoom-val { font-size: 12px; min-width: 52px; font-variant-numeric: tabular-nums; }
+.zoom-ctl button:not(:disabled):hover { background: var(--accent-soft); }
+.zoom-ctl button:disabled { opacity: .35; }
+.zoom-ctl button.zoom-val:disabled { opacity: .7; }

@@ -2,7 +2,7 @@
 // Jede Änderung wird automatisch gespeichert (erst auf dem Gerät, dann in der Cloud).
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
-import { Pitch, LOOKS, bestDirection, bestOrientation, type Direction, type LookId, type Orientation } from '../pitch/Pitch'
+import { Pitch, LOOKS, MAX_ZOOM, bestDirection, frameOf, zoomBox, type Direction, type LookId, type Orientation } from '../pitch/Pitch'
 import type { ViewId } from '../pitch/geometry'
 import { t, type Lang, type TextKey } from '../i18n'
 import { BoardItem, type HandleKind } from '../board/Objects'
@@ -10,6 +10,7 @@ import { Jersey, KIT_PATTERNS } from '../board/Jersey'
 import { useHistory } from '../board/useHistory'
 import { DEFAULT_KITS, textOn, type Crop, type KitId } from '../model'
 import { CropLayer, isFull, useCropDrag } from './crop'
+import { reframe } from './reframe'
 import { db, saveRole, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow } from '../data/db'
 import { scheduleSync } from '../data/sync'
 import { kitColors } from '../team/TeamPage'
@@ -188,15 +189,25 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const update = (fn: (o: BoardObject) => BoardObject, ids = selected) =>
     commit(replaceObjects(objsOf(latest.current).map((o) => (ids.includes(o.id) ? fn(o) : o))))
   const setDocField = <K extends keyof BoardDoc>(key: K, value: BoardDoc[K]) => commit({ ...latest.current, [key]: value })
-  // Ansicht/Format/Spielrichtung passen immer so zusammen, dass das Feld das Bild füllt –
-  // so bleiben Maßstab und Größen beim Wechsel gleich (ein Export-Ausschnitt passt dann nicht mehr)
+  // Ansicht/Format: Feld neu einpassen (Zoom und Export-Ausschnitt passen dann nicht mehr)
   const setFraming = (view: ViewId, orientation: Orientation) =>
-    commit({ ...latest.current, view, orientation, direction: bestDirection(view, orientation), crop: undefined })
-  const setDirection = (direction: Direction) => {
-    const d = latest.current
-    const orientation = bestOrientation(d.view, direction)
-    commit({ ...d, direction, orientation, crop: orientation === d.orientation ? d.crop : undefined })
+    commit({ ...latest.current, view, orientation, direction: bestDirection(view, orientation), crop: undefined, zoom: undefined, pan: undefined })
+  // Spielrichtung: das Bild bleibt, nur das Feld dreht sich darunter
+  const setDirection = (direction: Direction) => commit(reframe(latest.current, direction))
+
+  // ---------- Zoom ----------
+  // z = neuer Zoom, at = Punkt im Bild (0–1), der an seiner Stelle bleiben soll
+  const zoomed = (d: BoardDoc, z: number, at = { x: 0.5, y: 0.5 }, shift = { x: 0, y: 0 }): BoardDoc => {
+    const f = frameOf(d.view, d.orientation, d.direction, d.zoom, d.pan)
+    const nz = Math.min(MAX_ZOOM, Math.max(1, z))
+    const px = f.box.x + at.x * f.box.w, py = f.box.y + at.y * f.box.h // Bildpunkt unter dem Finger
+    const w = f.base.w / nz, h = f.base.h / nz
+    const cx = px - at.x * w + w / 2 - shift.x * w, cy = py - at.y * h + h / 2 - shift.y * h
+    const nb = zoomBox(f.base, nz, { x: cx - (f.base.x + f.base.w / 2), y: cy - (f.base.y + f.base.h / 2) })
+    const pan = { x: nb.x + nb.w / 2 - (f.base.x + f.base.w / 2), y: nb.y + nb.h / 2 - (f.base.y + f.base.h / 2) }
+    return nz <= 1.001 ? { ...d, zoom: undefined, pan: undefined } : { ...d, zoom: Math.round(nz * 1000) / 1000, pan }
   }
+  const zoomBy = (factor: number) => commit(zoomed(latest.current, (latest.current.zoom ?? 1) * factor))
   // Export-Ausschnitt bearbeiten (null = aus)
   const [cropEdit, setCropEdit] = useState<Crop | null>(null)
   const cropEvents = useCropDrag(cropEdit ?? { x: 0, y: 0, w: 1, h: 1 }, setCropEdit)
@@ -271,6 +282,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       const kind = tool === 'teamA' || tool === 'teamB' || tool === 'keeper' ? 'player' : tool
       const obj = { ...makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1, colorOf(tool)), rotation: lastRot[tool] ?? 0 }
       commit(replaceObjects([...objsOf(latest.current), obj]))
+      lastPlaced.current = performance.now()
       setSelected([obj.id])
       if (obj.kind === 'text') { setTool('select'); setTimeout(() => textInput.current?.select(), 50) }
       return
@@ -384,6 +396,83 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       setMarquee(null)
     }
   }
+
+  // ---------- Zoom mit zwei Fingern (iPad) / Trackpad / Mausrad ----------
+  const lastPlaced = useRef(0) // Zeitpunkt, an dem zuletzt etwas gesetzt wurde (erster Finger eines Zooms)
+  const fingers = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<null | { before: BoardDoc; d0: number; m0: { x: number; y: number }; rect: { x: number; y: number; w: number; h: number } }>(null)
+  const frameRect = (svg: SVGSVGElement) => {
+    const ctm = svg.getScreenCTM(), vb = svg.viewBox.baseVal
+    if (!ctm) return null
+    const o = new DOMPoint(vb.x, vb.y).matrixTransform(ctm)
+    return { x: o.x, y: o.y, w: vb.width * ctm.a, h: vb.height * ctm.d }
+  }
+  const pinchState = () => {
+    const [a, b] = [...fingers.current.values()]
+    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
+  }
+  const pinchEvents = {
+    onPointerDownCapture: (e: RPointerEvent<SVGSVGElement>) => {
+      if (e.pointerType !== 'touch') return
+      fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (fingers.current.size !== 2) return
+      const rect = frameRect(e.currentTarget)
+      if (!rect) return
+      // laufende Aktion des ersten Fingers abbrechen
+      const g = gesture.current
+      gesture.current = null
+      setMarquee(null); setMeasure(null)
+      // der erste Finger hat gerade etwas gesetzt? -> zurücknehmen, es war ein Zoom
+      if (!g && performance.now() - lastPlaced.current < 700) { undo(); setSelected([]) }
+      const before = g && 'before' in g ? g.before : latest.current
+      if (g) preview(before)
+      if (g?.type === 'draw') setSelected([])
+      try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* egal */ }
+      const { d, mid } = pinchState()
+      pinch.current = { before, d0: d, m0: { x: (mid.x - rect.x) / rect.w, y: (mid.y - rect.y) / rect.h }, rect }
+      e.stopPropagation()
+    },
+    onPointerMoveCapture: (e: RPointerEvent<SVGSVGElement>) => {
+      if (!fingers.current.has(e.pointerId)) return
+      fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const P = pinch.current
+      if (!P || fingers.current.size < 2) return
+      e.stopPropagation()
+      const { d, mid } = pinchState()
+      const m1 = { x: (mid.x - P.rect.x) / P.rect.w, y: (mid.y - P.rect.y) / P.rect.h }
+      preview(zoomed(P.before, (P.before.zoom ?? 1) * (d / P.d0), P.m0, { x: m1.x - P.m0.x, y: m1.y - P.m0.y }))
+    },
+    onPointerUpCapture: (e: RPointerEvent<SVGSVGElement>) => {
+      fingers.current.delete(e.pointerId)
+      if (!pinch.current) return
+      e.stopPropagation()
+      if (fingers.current.size < 2) { commit(latest.current, pinch.current.before); pinch.current = null }
+    },
+  }
+  // Trackpad (Zwei-Finger-Zoom kommt als Rad + Strg) und Mausrad: Strg/⌘ = zoomen, sonst verschieben
+  const wheelBefore = useRef<BoardDoc | null>(null)
+  const wheelTimer = useRef(0)
+  useEffect(() => {
+    const svg = stageRef.current?.querySelector('.pitch-frame svg') as SVGSVGElement | null
+    if (!svg) return
+    const onWheel = (e: WheelEvent) => {
+      const d = latest.current
+      const zoomGesture = e.ctrlKey || e.metaKey
+      if (!zoomGesture && (d.zoom ?? 1) <= 1) return
+      e.preventDefault()
+      const rect = frameRect(svg)
+      if (!rect) return
+      wheelBefore.current ??= d
+      const at = { x: (e.clientX - rect.x) / rect.w, y: (e.clientY - rect.y) / rect.h }
+      preview(zoomGesture
+        ? zoomed(d, (d.zoom ?? 1) * Math.exp(-e.deltaY * 0.01), at)
+        : zoomed(d, d.zoom ?? 1, { x: 0.5, y: 0.5 }, { x: -e.deltaX / rect.w, y: -e.deltaY / rect.h }))
+      window.clearTimeout(wheelTimer.current)
+      wheelTimer.current = window.setTimeout(() => { if (wheelBefore.current) commit(latest.current, wheelBefore.current); wheelBefore.current = null }, 350)
+    }
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    return () => svg.removeEventListener('wheel', onWheel)
+  })
 
   // ---------- Animation ----------
   const speed = doc.speed ?? 1
@@ -696,6 +785,13 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
         <main className="stage" ref={stageRef}>
           {measure && <div className="measure" style={{ left: measure.x + 18, top: measure.y - 44 }}>{measure.text}</div>}
           {toast && <div className="toast">{toast}</div>}
+          {!cropEdit && (
+            <div className="zoom-ctl">
+              <button onClick={() => zoomBy(1 / 1.25)} disabled={(doc.zoom ?? 1) <= 1} aria-label={T('zoom.out')} title={T('zoom.out')}>−</button>
+              <button className="zoom-val" onClick={() => commit({ ...latest.current, zoom: undefined, pan: undefined })} disabled={(doc.zoom ?? 1) <= 1} title={T('zoom.fit')}>{Math.round((doc.zoom ?? 1) * 100)} %</button>
+              <button onClick={() => zoomBy(1.25)} disabled={(doc.zoom ?? 1) >= MAX_ZOOM} aria-label={T('zoom.in')} title={T('zoom.in')}>+</button>
+            </div>
+          )}
           {cropEdit && (
             <div className="crop-bar">
               <span>{T('crop.hint')}</span>
@@ -707,10 +803,11 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
           <div className="pitch-frame">
             <Pitch
               view={doc.view} orientation={doc.orientation} direction={doc.direction} look={doc.look}
+              zoom={doc.zoom} pan={doc.pan}
               groupRef={groupRef}
               overlay={(box, u) => (cropEdit ? <CropLayer box={box} u={u} crop={cropEdit} editing />
                 : doc.crop && !playing ? <CropLayer box={box} u={u} crop={doc.crop} editing={false} /> : null)}
-              svgProps={{ preserveAspectRatio: narrow ? 'xMidYMin meet' : 'xMidYMid meet', ...(cropEdit ? cropEvents : playing ? { onPointerDown: () => setPlaying(false) } : { onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }) }}
+              svgProps={{ preserveAspectRatio: narrow ? 'xMidYMin meet' : 'xMidYMid meet', ...(cropEdit ? cropEvents : playing ? { onPointerDown: () => setPlaying(false) } : { ...pinchEvents, onPointerCancelCapture: pinchEvents.onPointerUpCapture, onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }) }}
             >
               {({ u, counter }) => {
                 counterRef.current = counter

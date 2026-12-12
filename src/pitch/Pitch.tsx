@@ -38,15 +38,6 @@ function rotation(dir: Direction, L: number, W: number) {
   }
 }
 
-// Welches Bildformat passt am besten zu Ansicht + Spielrichtung? (beim Wechsel der Spielrichtung,
-// damit das Feld das Bild weiter füllt und Maßstab/Größen gleich bleiben)
-export function bestOrientation(view: ViewId, direction: Direction): Orientation {
-  const { viewport: v } = viewDef(view)
-  const flat = direction === 'right' || direction === 'left'
-  const aspect = flat ? (v.x1 - v.x0) / (v.y1 - v.y0) : (v.y1 - v.y0) / (v.x1 - v.x0)
-  return Math.abs(Math.log(aspect / FRAME_ASPECT.landscape)) <= Math.abs(Math.log(aspect / FRAME_ASPECT.portrait)) ? 'landscape' : 'portrait'
-}
-
 // Welche Spielrichtung füllt das Bild am besten? (wird beim Wechsel der Ansicht vorgeschlagen)
 export function bestDirection(view: ViewId, orientation: Orientation): Direction {
   const { viewport: v } = viewDef(view)
@@ -69,6 +60,8 @@ interface Props {
   svgProps?: SVGProps<SVGSVGElement> // z. B. Finger-/Maus-Ereignisse
   layer?: 'all' | 'background' | 'objects' // für den Export: nur Hintergrund oder nur Objekte
   // Zeichnung über dem ganzen Bild in Bild-Koordinaten (z. B. Export-Ausschnitt), u = Bildschirm-Einheit
+  zoom?: number                     // 1 = ganzes Bild
+  pan?: { x: number; y: number }    // Verschiebung beim Zoomen
   overlay?: (box: { x: number; y: number; w: number; h: number }, u: number) => ReactNode
 }
 
@@ -95,9 +88,31 @@ function computeFrame(view: ViewId, orientation: Orientation, direction: Directi
   return { size, L, W, m, counter, box: { x: bx, y: by, w: bw, h: bh }, radius: Math.min(bw, bh) * 0.022 }
 }
 
-export function Pitch({ view, orientation, direction, look, children, groupRef, svgProps, layer = 'all', overlay }: Props) {
+export type Box = { x: number; y: number; w: number; h: number }
+export const MAX_ZOOM = 3
+
+// Zoom (1 = ganzes Bild) und Verschiebung (Mitte, in Bild-Metern relativ zur Bildmitte).
+// Der sichtbare Ausschnitt bleibt immer innerhalb des ungezoomten Bildes.
+export function zoomBox(base: Box, zoom = 1, pan?: { x: number; y: number }): Box {
+  const z = Math.min(MAX_ZOOM, Math.max(1, zoom))
+  const w = base.w / z, h = base.h / z
+  const cx = Math.min(Math.max(base.x + base.w / 2 + (pan?.x ?? 0), base.x + w / 2), base.x + base.w - w / 2)
+  const cy = Math.min(Math.max(base.y + base.h / 2 + (pan?.y ?? 0), base.y + h / 2), base.y + base.h - h / 2)
+  return { x: cx - w / 2, y: cy - h / 2, w, h }
+}
+
+/** Sichtbarer Bildausschnitt mit Zoom: box = sichtbar, base = ungezoomt, m = Drehung des Feldes */
+export function frameOf(view: ViewId, orientation: Orientation, direction: Direction, zoom?: number, pan?: { x: number; y: number }) {
+  const f = computeFrame(view, orientation, direction)
+  return { m: f.m, counter: f.counter, base: f.box, box: zoomBox(f.box, zoom, pan) }
+}
+
+export function Pitch({ view, orientation, direction, look, children, groupRef, svgProps, layer = 'all', overlay, zoom, pan }: Props) {
   const uid = useId().replace(/:/g, '')
-  const { m, counter, box, radius } = computeFrame(view, orientation, direction)
+  const f = computeFrame(view, orientation, direction)
+  const { m, counter } = f
+  const box = zoomBox(f.box, zoom, pan)
+  const radius = Math.min(box.w, box.h) * 0.022
 
   return (
     <svg
@@ -119,7 +134,8 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
         {/* unsichtbare Ebene für die Umrechnung Bildschirm -> Meter */}
         <g transform={`matrix(${m.join(',')})`} ref={groupRef} />
         <g transform={`matrix(${m.join(',')})`}>
-          {layer !== 'background' && children?.({ u: Math.max(box.w, box.h) / 62, counter })}
+          {/* u hängt am ungezoomten Bild: beim Zoomen wird alles gleichmäßig größer, wie bei einer Kamera */}
+          {layer !== 'background' && children?.({ u: Math.max(f.box.w, f.box.h) / 62, counter })}
         </g>
       </g>
       {look === 'white' && layer !== 'objects' && (

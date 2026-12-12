@@ -74,6 +74,8 @@ export interface BoardDoc {
   loop?: boolean             // Animation endlos wiederholen
   speed?: number             // Abspieltempo (1 = normal)
   crop?: Crop                // Export-Ausschnitt (Anteile des Bildes, 0–1)
+  zoom?: number              // Zoom (1 = ganzes Bild)
+  pan?: Pt                   // Verschiebung beim Zoomen (Bild-Meter, ab Bildmitte)
 }
 
 /** Ausschnitt für den Export, als Anteil des Bildes (0–1) */
