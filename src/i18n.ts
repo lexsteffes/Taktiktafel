@@ -115,6 +115,25 @@ const texts = {
   'hint.multi': { de: 'Mehrfachauswahl ist an: Tippe nacheinander auf alle Objekte, die du markieren willst.', fr: 'Sélection multiple activée : touchez les objets un par un.', en: 'Multi-select is on: tap objects one after another.' },
   'hint.draw': { de: 'Ziehe auf dem Feld mit Finger oder Stift, um zu zeichnen.', fr: 'Glissez sur le terrain pour dessiner.', en: 'Drag on the pitch to draw.' },
   'hint.handles': { de: 'Tipp: An den runden Griffen kannst du Enden verschieben, Linien biegen (oranger Punkt) und Objekte drehen.', fr: 'Astuce : utilisez les poignées rondes pour déplacer les extrémités, courber (point orange) et pivoter.', en: 'Tip: use the round handles to move ends, bend lines (orange dot) and rotate.' },
+  'nav.home': { de: 'Start', fr: 'Accueil', en: 'Home' },
+  'home.hello': { de: 'Willkommen', fr: 'Bienvenue', en: 'Welcome' },
+  'home.boards': { de: 'Grafiken & Animationen', fr: 'Schémas & animations', en: 'Graphics & animations' },
+  'home.graphics': { de: '{n} Grafik|{n} Grafiken', fr: '{n} schéma|{n} schémas', en: '{n} graphic|{n} graphics' },
+  'home.anims': { de: '{n} Animation|{n} Animationen', fr: '{n} animation|{n} animations', en: '{n} animation|{n} animations' },
+  'home.noBoards': { de: 'Noch keine Grafiken', fr: 'Aucun schéma pour l’instant', en: 'No graphics yet' },
+  'home.toLibrary': { de: 'Zur Bibliothek', fr: 'Vers la bibliothèque', en: 'Open library' },
+  'home.trainingsCount': { de: '{n} Training|{n} Trainings', fr: '{n} entraînement|{n} entraînements', en: '{n} session|{n} sessions' },
+  'home.noTraining': { de: 'Noch kein Training geplant', fr: 'Aucun entraînement prévu', en: 'No session planned yet' },
+  'home.next': { de: 'Nächstes Training', fr: 'Prochain entraînement', en: 'Next session' },
+  'home.today': { de: 'Heute', fr: 'Aujourd’hui', en: 'Today' },
+  'home.last': { de: 'Letztes Training', fr: 'Dernier entraînement', en: 'Last session' },
+  'home.allTrainings': { de: 'Alle Trainings', fr: 'Tous les entraînements', en: 'All sessions' },
+  'home.playersCount': { de: '{n} Spielerin|{n} Spielerinnen', fr: '{n} joueuse|{n} joueuses', en: '{n} player|{n} players' },
+  'home.noPlayers': { de: 'Noch keine Spielerinnen', fr: 'Aucune joueuse pour l’instant', en: 'No players yet' },
+  'home.toSquad': { de: 'Kader & Mannschaft', fr: 'Effectif & équipe', en: 'Squad & team' },
+  'home.booksCount': { de: '{n} Playbook|{n} Playbooks', fr: '{n} playbook|{n} playbooks', en: '{n} playbook|{n} playbooks' },
+  'home.noBooks': { de: 'Grundordnungen mit Rollen', fr: 'Systèmes de jeu avec rôles', en: 'Formations with roles' },
+  'home.toBooks': { de: 'Zu den Playbooks', fr: 'Vers les playbooks', en: 'Open playbooks' },
   'nav.library': { de: 'Bibliothek', fr: 'Bibliothèque', en: 'Library' },
   'label.title': { de: 'Titel', fr: 'Titre', en: 'Title' },
   'label.untitled': { de: 'Ohne Titel', fr: 'Sans titre', en: 'Untitled' },
@@ -390,6 +409,6 @@ export type TextKey = keyof typeof texts
 // Platzhalter wie {n} werden durch Werte ersetzt: t('hint.count', 'de', { n: 3 })
 export function t(key: TextKey, lang: Lang, vars?: Record<string, string | number>): string {
   let s: string = texts[key][lang]
-  if (vars) for (const k in vars) s = s.replace(`{${k}}`, String(vars[k]))
+  if (vars) for (const k in vars) s = s.split(`{${k}}`).join(String(vars[k]))
   return s
 }

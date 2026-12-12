@@ -14,7 +14,7 @@ import { Pitch } from '../pitch/Pitch'
 import { BoardItem } from '../board/Objects'
 import { COLORS, DEFAULT_KITS, type BoardObject, type Kit, type KitId, type Pt } from '../model'
 
-interface Props { lang: Lang; onBack: () => void; syncBadge: React.ReactNode }
+interface Props { lang: Lang; onBack: () => void; syncBadge: React.ReactNode; initialTab?: 'team' | 'roster' | 'playbooks' }
 
 function shrink(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -30,10 +30,10 @@ function shrink(file: File): Promise<string> {
   })
 }
 
-export function TeamPage({ lang, onBack, syncBadge }: Props) {
+export function TeamPage({ lang, onBack, syncBadge, initialTab }: Props) {
   const T = (k: TextKey, v?: Record<string, string | number>) => t(k, lang, v)
   type Tab = 'team' | 'roster' | 'playbooks'
-  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('taktiktafel.teamtab') as Tab) || 'roster')
+  const [tab, setTab] = useState<Tab>(() => initialTab || (localStorage.getItem('taktiktafel.teamtab') as Tab) || 'roster')
   const pickTab = (x: Tab) => { setTab(x); try { localStorage.setItem('taktiktafel.teamtab', x) } catch { /* egal */ } }
 
   const teams = useLive(() => db.teams.toArray().then((a) => a.filter((x) => !x.deleted).sort((a, b) => a.name.localeCompare(b.name))), [], null as TeamRow[] | null)
@@ -71,7 +71,7 @@ export function TeamPage({ lang, onBack, syncBadge }: Props) {
       <header className="topbar">
         <button className="back-btn" onClick={onBack}>
           <svg width="16" height="16" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M9 2L4 7l5 5" /></svg>
-          {T('nav.library')}
+          {T('nav.home')}
         </button>
         {teams && teams.length > 0 && (
           <select className="team-select" value={team?.id ?? ''} onChange={(e) => (e.target.value === '__new' ? newTeam() : pickTeam(e.target.value))}>

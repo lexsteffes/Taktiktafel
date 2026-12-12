@@ -17,10 +17,10 @@ import './training.css'
 type TT = (k: TextKey, v?: Record<string, string | number>) => string
 
 const go = (hash: string) => { window.location.hash = hash }
-const asTraining = (d: Record<string, unknown> | undefined): TrainingData => ({ ...EMPTY_TRAINING, ...(d as Partial<TrainingData>), att: { ...((d?.att as TrainingData['att']) ?? {}) }, exercises: [...((d?.exercises as Exercise[]) ?? [])] })
+export const asTraining = (d: Record<string, unknown> | undefined): TrainingData => ({ ...EMPTY_TRAINING, ...(d as Partial<TrainingData>), att: { ...((d?.att as TrainingData['att']) ?? {}) }, exercises: [...((d?.exercises as Exercise[]) ?? [])] })
 
 /** Mannschaften + gewählte Mannschaft (gleiche Auswahl wie im Kader) */
-function useTeam() {
+export function useTeam() {
   const teams = useLive(() => db.teams.toArray().then((a) => a.filter((x) => !x.deleted).sort((a, b) => a.name.localeCompare(b.name))), [], [] as TeamRow[])
   const [activeId, setActiveId] = useState<string | null>(() => localStorage.getItem('taktiktafel.team'))
   const team = teams.find((x) => x.id === activeId) ?? teams[0] ?? null
@@ -28,12 +28,12 @@ function useTeam() {
   return { teams, team, pick }
 }
 
-function usePlayers(teamId: string | null) {
+export function usePlayers(teamId: string | null) {
   const all = useLive(() => db.players.toArray().then((a) => a.filter((p) => !p.deleted)), [], [] as PlayerRow[])
   return useMemo(() => sortPlayers(teamId ? all.filter((p) => p.team_id === teamId) : all), [all, teamId])
 }
 
-async function createTraining(teamId: string | null, from?: TrainingData) {
+export async function createTraining(teamId: string | null, from?: TrainingData) {
   const last = (await db.tdocs.where('kind').equals('training').toArray()).filter((x) => !x.deleted)
     .map((x) => asTraining(x.data)).sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start))[0]
   const base = from ?? last
@@ -70,7 +70,7 @@ export function TrainingPage({ lang, syncBadge }: { lang: Lang; syncBadge: React
       <header className="topbar">
         <button className="back-btn" onClick={() => go('')}>
           <svg width="16" height="16" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M9 2L4 7l5 5" /></svg>
-          {T('nav.library')}
+          {T('nav.home')}
         </button>
         {teams.length > 1 && (
           <select className="team-select" value={team?.id ?? ''} onChange={(e) => pick(e.target.value)}>

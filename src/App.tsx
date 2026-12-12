@@ -1,4 +1,4 @@
-// Die App als Ganzes: Anmeldung -> Bibliothek -> Editor.
+// Die App als Ganzes: Anmeldung -> Startseite -> Bibliothek/Editor, Trainings, Kader, Playbooks.
 // Welche Seite offen ist, steht in der Adresse (#/g/<id>), damit "Zurück" funktioniert.
 
 import { useCallback, useEffect, useState } from 'react'
@@ -12,6 +12,7 @@ import { Library } from './library/Library'
 import { Editor } from './editor/Editor'
 import { TeamPage } from './team/TeamPage'
 import { TrainingEditor, TrainingPage } from './training/TrainingPage'
+import { Home } from './home/Home'
 import { EMPTY_DOC, type BoardDoc } from './model'
 
 // Für "Als App installieren" am PC/Mac (Chrome, Edge)
@@ -24,7 +25,9 @@ function useHashRoute() {
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
-  if (hash === '#/team') return 'team'
+  if (hash === '#/library') return 'library'
+  const tm = hash.match(/^#\/team(?:\/(team|roster|playbooks))?$/)
+  if (tm) return 'team' + (tm[1] ? ':' + tm[1] : '')
   if (hash === '#/training') return 'training'
   const tr = hash.match(/^#\/training\/(.+)$/)
   if (tr) return 'training:' + tr[1]
@@ -87,17 +90,25 @@ export default function App() {
     const tid = boardId.slice(9)
     return <TrainingEditor key={tid} id={tid} lang={lang} syncBadge={badge} />
   }
-  if (boardId === 'team') return <TeamPage lang={lang} onBack={() => { window.location.hash = '' }} syncBadge={badge} />
+  if (boardId?.startsWith('team')) {
+    const tab = boardId.split(':')[1] as 'team' | 'roster' | 'playbooks' | undefined
+    return <TeamPage key={boardId} lang={lang} initialTab={tab} onBack={() => { window.location.hash = '' }} syncBadge={badge} />
+  }
+  if (boardId === 'library') {
+    return (
+      <Library
+        lang={lang} syncBadge={badge}
+        onOpen={(id) => { window.location.hash = `#/g/${id}` }}
+        onBack={() => { window.location.hash = '' }}
+      />
+    )
+  }
   if (boardId) {
     return <EditorPage key={boardId} id={boardId} lang={lang} setLang={setLang} badge={badge} />
   }
   return (
-    <Library
-      lang={lang} setLang={setLang} email={session.user.email ?? ''} syncBadge={badge}
-      onOpen={(id) => { window.location.hash = `#/g/${id}` }}
-      onTeam={() => { window.location.hash = '#/team' }}
-      onTraining={() => { window.location.hash = '#/training' }}
-      onLogout={logout}
+    <Home
+      lang={lang} setLang={setLang} email={session.user.email ?? ''} syncBadge={badge} onLogout={logout}
       installPrompt={install ? () => { install.prompt(); setInstall(null) } : null}
     />
   )
@@ -111,7 +122,7 @@ function EditorPage({ id, lang, setLang, badge }: { id: string; lang: Lang; setL
     updateBoard(id, { data, kind: (data.steps?.length ?? 0) > 1 ? 'animation' : 'graphic' }).then(() => scheduleSync())
   }, [id])
   const onRename = useCallback((title: string) => { updateBoard(id, { title }).then(() => scheduleSync()) }, [id])
-  const back = () => { window.location.hash = '' }
+  const back = () => { window.location.hash = '#/library' }
 
   if (row === undefined) return <div className="splash" />
   if (row === null) {
