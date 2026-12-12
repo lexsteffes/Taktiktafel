@@ -7,6 +7,7 @@ import { t, type Lang, type TextKey } from '../i18n'
 import { changed } from './data'
 import { ExerciseCard } from './ExerciseCard'
 import { PrintPreview } from './PrintPreview'
+import { AttendanceStats } from './Stats'
 import {
   EMPTY_TRAINING, GROUP_COLORS, attCounts, autoSplit, exColor, fmtDate, isoToday, localeOf, parseIso, posGroup, sortPlayers, timeRanges, totalMin, uid,
   type AttStatus, type Exercise, type Group, type TrainingData,
@@ -64,6 +65,9 @@ function CloudHint({ T }: { T: TT }) {
 export function TrainingPage({ lang, syncBadge }: { lang: Lang; syncBadge: React.ReactNode }) {
   const T: TT = (k, v) => t(k, lang, v)
   const { teams, team, pick } = useTeam()
+  type Tab = 'list' | 'stats'
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('taktiktafel.trtab') as Tab) === 'stats' ? 'stats' : 'list')
+  const pickTab = (x: Tab) => { setTab(x); try { localStorage.setItem('taktiktafel.trtab', x) } catch { /* egal */ } }
 
   return (
     <div className="tp">
@@ -77,13 +81,17 @@ export function TrainingPage({ lang, syncBadge }: { lang: Lang; syncBadge: React
             {teams.map((x) => <option key={x.id} value={x.id}>{x.name || T('team.defaultName')}</option>)}
           </select>
         )}
+        <div className="tabs inline">
+          <button className={tab === 'list' ? 'on' : ''} onClick={() => pickTab('list')}>{T('tr.trainings')}</button>
+          <button className={tab === 'stats' ? 'on' : ''} onClick={() => pickTab('stats')}>{T('st.tab')}</button>
+        </div>
         <div className="topbar-actions">
           {syncBadge}
         </div>
       </header>
       <div className="tp-scroll">
         <CloudHint T={T} />
-        <TrainingList lang={lang} team={team} />
+        {tab === 'list' ? <TrainingList lang={lang} team={team} /> : <AttendanceStats lang={lang} team={team} />}
       </div>
     </div>
   )
