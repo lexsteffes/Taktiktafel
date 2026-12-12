@@ -305,3 +305,5 @@ input[type='range'], .switch input { accent-color: var(--accent); }
 .zoom-ctl button:not(:disabled):hover { background: var(--accent-soft); }
 .zoom-ctl button:disabled { opacity: .35; }
 .stage { -webkit-user-select: none; user-select: none; }
+.wing-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.wing-pick .chip { justify-content: center; }

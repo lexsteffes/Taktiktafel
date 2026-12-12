@@ -72,7 +72,7 @@ const MARGIN_M = 3 // Rand um den Ausschnitt in Metern
 // Ausschnitt, Drehung und Bildgröße berechnen (für Ansicht, Format, Spielrichtung)
 function computeFrame(view: ViewId, orientation: Orientation, direction: Direction, area?: Viewport) {
   const { size, viewport: vp } = viewDef(view, area)
-  const MARGIN = view === 'custom' ? 1 : MARGIN_M
+  const MARGIN = view === 'custom' ? 0 : MARGIN_M
   const L = size ? size.length : vp.x1
   const W = size ? size.width : vp.y1
   const { m, counter } = rotation(direction, L, W)

@@ -19,15 +19,16 @@ function toFrac(e: RPointerEvent<SVGSVGElement>) {
 }
 
 /** Ereignisse für das SVG im Ausschnitt-Modus */
-export function useCropDrag(crop: Crop, setCrop: (c: Crop) => void) {
-  const drag = useRef<null | { mode: Mode; sx: number; sy: number; start: Crop }>(null)
+// square = Rahmen bleibt im Seitenverhältnis des Bildes (Breite = Höhe als Anteil)
+export function useCropDrag(crop: Crop, setCrop: (c: Crop) => void, square = false) {
+  const drag = useRef<null | { mode: Mode; sx: number; sy: number; start: Crop; prev: Crop }>(null)
   return {
     onPointerDown: (e: RPointerEvent<SVGSVGElement>) => {
       e.preventDefault() // keine Textmarkierung beim Ziehen
       const p = toFrac(e)
       const mode = ((e.target as Element).getAttribute('data-crop') as Mode | null) ?? 'new'
       e.currentTarget.setPointerCapture(e.pointerId)
-      drag.current = { mode, sx: p.x, sy: p.y, start: mode === 'new' ? { x: p.x, y: p.y, w: 0, h: 0 } : crop }
+      drag.current = { mode, sx: p.x, sy: p.y, start: mode === 'new' ? { x: p.x, y: p.y, w: 0, h: 0 } : crop, prev: crop }
     },
     onPointerMove: (e: RPointerEvent<SVGSVGElement>) => {
       const d = drag.current
@@ -35,6 +36,16 @@ export function useCropDrag(crop: Crop, setCrop: (c: Crop) => void) {
       const p = toFrac(e)
       const dx = p.x - d.sx, dy = p.y - d.sy, s = d.start
       if (d.mode === 'move') { setCrop({ ...s, x: clamp(s.x + dx, 0, 1 - s.w), y: clamp(s.y + dy, 0, 1 - s.h) }); return }
+      if (square) {
+        // fester Eckpunkt gegenüber; Größe = größere der beiden Richtungen, im Bild begrenzt
+        const ax = d.mode === 'new' ? d.sx : d.mode.includes('w') ? s.x + s.w : s.x
+        const ay = d.mode === 'new' ? d.sy : d.mode.includes('n') ? s.y + s.h : s.y
+        const sx = p.x >= ax ? 1 : -1, sy = p.y >= ay ? 1 : -1
+        const room = Math.min(sx > 0 ? 1 - ax : ax, sy > 0 ? 1 - ay : ay)
+        const size = clamp(Math.max(Math.abs(p.x - ax), Math.abs(p.y - ay)), d.mode === 'new' ? 0 : MIN, room)
+        setCrop({ x: sx > 0 ? ax : ax - size, y: sy > 0 ? ay : ay - size, w: size, h: size })
+        return
+      }
       let l = s.x, t = s.y, r = s.x + s.w, b = s.y + s.h
       if (d.mode === 'new') { l = Math.min(d.sx, p.x); r = Math.max(d.sx, p.x); t = Math.min(d.sy, p.y); b = Math.max(d.sy, p.y) }
       else {
@@ -49,7 +60,7 @@ export function useCropDrag(crop: Crop, setCrop: (c: Crop) => void) {
       const d = drag.current
       drag.current = null
       // nur angetippt statt gezogen: alten Rahmen behalten
-      if (d?.mode === 'new' && (crop.w < MIN || crop.h < MIN)) setCrop(d.start.w ? d.start : { x: 0.1, y: 0.1, w: 0.8, h: 0.8 })
+      if (d?.mode === 'new' && (crop.w < MIN || crop.h < MIN)) setCrop(d.prev.w >= MIN ? d.prev : square ? { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } : { x: 0.1, y: 0.1, w: 0.8, h: 0.8 })
     },
   }
 }
