@@ -301,3 +301,4 @@ input[type='range'], .switch input { accent-color: var(--accent); }
 .zoom-ctl button:not(:disabled):hover { background: var(--accent-soft); }
 .zoom-ctl button:disabled { opacity: .35; }
 .zoom-ctl button.zoom-val:disabled { opacity: .7; }
+.stage { -webkit-user-select: none; user-select: none; }

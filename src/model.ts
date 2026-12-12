@@ -1,7 +1,7 @@
 // Das "Datenmodell": So sieht eine Grafik im Speicher aus.
 // Alles, was auf dem Feld liegt, ist ein "Objekt" mit Position in Metern.
 
-import type { ViewId } from './pitch/geometry'
+import type { ViewId, Viewport } from './pitch/geometry'
 import type { Direction, LookId, Orientation } from './pitch/Pitch'
 import type { Step } from './anim/timeline'
 
@@ -75,6 +75,7 @@ export interface BoardDoc {
   speed?: number             // Abspieltempo (1 = normal)
   crop?: Crop                // Export-Ausschnitt (Anteile des Bildes, 0–1)
   zoom?: number              // Zoom (1 = ganzes Bild)
+  area?: Viewport            // selbst gewählter Feldbereich (Ansicht 'custom'), in Metern
   pan?: Pt                   // Verschiebung beim Zoomen (Bild-Meter, ab Bildmitte)
 }
 
@@ -166,7 +167,7 @@ export function centerOf(o: BoardObject): Pt {
 }
 
 export const EMPTY_DOC: BoardDoc = {
-  view: 'half', orientation: 'landscape', direction: 'up', look: 'across', globalSize: 1, objects: [],
+  view: 'half', orientation: 'fit', direction: 'up', look: 'across', globalSize: 1, objects: [],
 }
 
 // Zeichenreihenfolge: Zonen unten, dann Linien, Tore/Leitern, Spielsteine, Ball oben

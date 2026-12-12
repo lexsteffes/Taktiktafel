@@ -7,6 +7,7 @@ import type { BoardRow } from '../data/db'
 import type { BoardObject } from '../model'
 import { EMPTY_DOC } from '../model'
 import { exportPNG } from '../export/exporter'
+import { frameOf } from '../pitch/Pitch'
 import { t, type Lang } from '../i18n'
 
 export type PerPage = 1 | 2 | 4 | 6
@@ -32,7 +33,7 @@ export function usePrint(lang: Lang) {
       const { b, step, caption } = jobs[i]
       const doc = { ...EMPTY_DOC, ...b.data, ...(white ? { look: 'white' as const } : {}) }
       const r = await exportPNG(doc, step, caption, rf, long)
-      out.push({ url: URL.createObjectURL(r.blob), caption, portrait: doc.orientation === 'portrait' })
+      out.push({ url: URL.createObjectURL(r.blob), caption, portrait: (() => { const { box } = frameOf(doc); return box.h > box.w })() })
       setProgress((i + 1) / jobs.length)
     }
     setProgress(null)

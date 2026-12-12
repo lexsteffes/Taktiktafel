@@ -14,7 +14,7 @@ import { Pitch } from '../pitch/Pitch'
 import { BoardItem } from '../board/Objects'
 import { frameAt, totalDuration, viewObjects } from '../anim/timeline'
 import { byLayer, type BoardDoc, type BoardObject } from '../model'
-import { FRAME_ASPECT } from '../pitch/Pitch'
+import { frameOf } from '../pitch/Pitch'
 
 type Layer = 'all' | 'background' | 'objects'
 
@@ -30,7 +30,8 @@ async function grassAsData(): Promise<string> {
 // Bildgröße: längste Seite = long; mit Ausschnitt dessen Seitenverhältnis
 function sizeFor(doc: BoardDoc, long: number) {
   const c = doc.crop
-  const a = FRAME_ASPECT[doc.orientation] * (c ? c.w / c.h : 1)
+  const { box } = frameOf(doc)
+  const a = (box.w / box.h) * (c ? c.w / c.h : 1)
   const even = (n: number) => Math.max(2, Math.round(n / 2) * 2)
   return a >= 1 ? { w: long, h: even(long / a) } : { w: even(long * a), h: long }
 }
@@ -51,7 +52,7 @@ function embeddedFonts() {
 
 async function svgString(doc: BoardDoc, objs: BoardObject[], layer: Layer, w: number, h: number) {
   let svg = renderToStaticMarkup(
-    <Pitch view={doc.view} orientation={doc.orientation} direction={doc.direction} look={doc.look} zoom={doc.zoom} pan={doc.pan} layer={layer}>
+    <Pitch view={doc.view} orientation={doc.orientation} direction={doc.direction} look={doc.look} zoom={doc.zoom} pan={doc.pan} area={doc.area} layer={layer}>
       {({ u, counter }) => byLayer(objs.filter((o) => !o.hidden)).map((o) => (
         <BoardItem key={o.id} obj={o} k={1.0 * doc.globalSize} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
       ))}

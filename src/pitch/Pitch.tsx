@@ -6,10 +6,11 @@
 // Bei "Halb", "Drittel" usw. wird nur hineingezoomt – wie mit einer Kamera.
 
 import { memo, useId, type ReactNode, type Ref, type SVGProps } from 'react'
-import { viewDef, type PitchSize, type ViewId } from './geometry'
+import { viewDef, type PitchSize, type ViewId, type Viewport } from './geometry'
 import grassTexture from '../assets/grass.jpg' // Rasenbild, erzeugt mit tools/grass-generator.py
 
-export type Orientation = 'landscape' | 'portrait' // Bildformat: Quer oder Hoch
+// Bildformat: Quer, Hoch oder Passend (Bild hat genau die Form des gezeigten Feldteils)
+export type Orientation = 'landscape' | 'portrait' | 'fit'
 export type Direction = 'right' | 'up' | 'left' | 'down' // wohin das Team angreift
 export type LookId = 'across' | 'along' | 'checks' | 'diagonal' | 'plain' | 'night' | 'white'
 
@@ -26,7 +27,7 @@ export const LOOKS: Record<LookId, LookDef> = {
   white: { a: '#FFFFFF', b: '#FFFFFF', line: '#111111', grain: 0 },
 }
 
-export const FRAME_ASPECT: Record<Orientation, number> = { landscape: 3 / 2, portrait: 2 / 3 }
+export const FRAME_ASPECT: Record<'landscape' | 'portrait', number> = { landscape: 3 / 2, portrait: 2 / 3 }
 
 // Drehung des Feldes je Spielrichtung (als Matrix) und Gegendrehung für Schrift
 function rotation(dir: Direction, L: number, W: number) {
@@ -39,8 +40,8 @@ function rotation(dir: Direction, L: number, W: number) {
 }
 
 // Welche Spielrichtung füllt das Bild am besten? (wird beim Wechsel der Ansicht vorgeschlagen)
-export function bestDirection(view: ViewId, orientation: Orientation): Direction {
-  const { viewport: v } = viewDef(view)
+export function bestDirection(view: ViewId, orientation: 'landscape' | 'portrait', area?: Viewport): Direction {
+  const { viewport: v } = viewDef(view, area)
   const along = (v.x1 - v.x0) / (v.y1 - v.y0) // Seitenverhältnis, wenn das Feld waagerecht liegt
   const target = FRAME_ASPECT[orientation]
   const fitH = Math.abs(Math.log(along / target))
@@ -60,16 +61,18 @@ interface Props {
   svgProps?: SVGProps<SVGSVGElement> // z. B. Finger-/Maus-Ereignisse
   layer?: 'all' | 'background' | 'objects' // für den Export: nur Hintergrund oder nur Objekte
   // Zeichnung über dem ganzen Bild in Bild-Koordinaten (z. B. Export-Ausschnitt), u = Bildschirm-Einheit
+  area?: Viewport                   // selbst gewählter Bereich (Ansicht 'custom')
   zoom?: number                     // 1 = ganzes Bild
   pan?: { x: number; y: number }    // Verschiebung beim Zoomen
   overlay?: (box: { x: number; y: number; w: number; h: number }, u: number) => ReactNode
 }
 
-const MARGIN = 3 // Rand um den Ausschnitt in Metern
+const MARGIN_M = 3 // Rand um den Ausschnitt in Metern
 
 // Ausschnitt, Drehung und Bildgröße berechnen (für Ansicht, Format, Spielrichtung)
-function computeFrame(view: ViewId, orientation: Orientation, direction: Direction) {
-  const { size, viewport: vp } = viewDef(view)
+function computeFrame(view: ViewId, orientation: Orientation, direction: Direction, area?: Viewport) {
+  const { size, viewport: vp } = viewDef(view, area)
+  const MARGIN = view === 'custom' ? 1 : MARGIN_M
   const L = size ? size.length : vp.x1
   const W = size ? size.width : vp.y1
   const { m, counter } = rotation(direction, L, W)
@@ -82,9 +85,10 @@ function computeFrame(view: ViewId, orientation: Orientation, direction: Directi
   let bw = Math.max(...xs) - Math.min(...xs) + 2 * MARGIN
   let bh = Math.max(...ys) - Math.min(...ys) + 2 * MARGIN
   // auf das feste Bildformat erweitern (zentriert), damit die Bildgröße gleich bleibt
-  const A = FRAME_ASPECT[orientation]
+  // Passend: Form des Feldteils, nur extreme Streifen werden etwas aufgefüllt
+  const A = orientation === 'fit' ? Math.min(2.4, Math.max(1 / 2.4, bw / bh)) : FRAME_ASPECT[orientation]
   if (bw / bh < A) { const nw = bh * A; bx -= (nw - bw) / 2; bw = nw }
-  else { const nh = bw / A; by -= (nh - bh) / 2; bh = nh }
+  else if (bw / bh > A) { const nh = bw / A; by -= (nh - bh) / 2; bh = nh }
   return { size, L, W, m, counter, box: { x: bx, y: by, w: bw, h: bh }, radius: Math.min(bw, bh) * 0.022 }
 }
 
@@ -101,15 +105,16 @@ export function zoomBox(base: Box, zoom = 1, pan?: { x: number; y: number }): Bo
   return { x: cx - w / 2, y: cy - h / 2, w, h }
 }
 
+export interface FrameSpec { view: ViewId; orientation: Orientation; direction: Direction; zoom?: number; pan?: { x: number; y: number }; area?: Viewport }
 /** Sichtbarer Bildausschnitt mit Zoom: box = sichtbar, base = ungezoomt, m = Drehung des Feldes */
-export function frameOf(view: ViewId, orientation: Orientation, direction: Direction, zoom?: number, pan?: { x: number; y: number }) {
-  const f = computeFrame(view, orientation, direction)
-  return { m: f.m, counter: f.counter, base: f.box, box: zoomBox(f.box, zoom, pan) }
+export function frameOf(d: FrameSpec) {
+  const f = computeFrame(d.view, d.orientation, d.direction, d.area)
+  return { m: f.m, counter: f.counter, base: f.box, box: zoomBox(f.box, d.zoom, d.pan), L: f.L, W: f.W }
 }
 
-export function Pitch({ view, orientation, direction, look, children, groupRef, svgProps, layer = 'all', overlay, zoom, pan }: Props) {
+export function Pitch({ view, orientation, direction, look, children, groupRef, svgProps, layer = 'all', overlay, zoom, pan, area }: Props) {
   const uid = useId().replace(/:/g, '')
-  const f = computeFrame(view, orientation, direction)
+  const f = computeFrame(view, orientation, direction, area)
   const { m, counter } = f
   const box = zoomBox(f.box, zoom, pan)
   const radius = Math.min(box.w, box.h) * 0.022
@@ -130,7 +135,7 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
       </defs>
       <g clipPath={`url(#clip-${uid})`}>
         {/* Rasen + Linien: wird nur neu gezeichnet, wenn sich Ansicht oder Darstellung ändert */}
-        {layer !== 'objects' && <Backdrop view={view} orientation={orientation} direction={direction} look={look} uid={uid} />}
+        {layer !== 'objects' && <Backdrop view={view} orientation={orientation} direction={direction} look={look} uid={uid} area={area} />}
         {/* unsichtbare Ebene für die Umrechnung Bildschirm -> Meter */}
         <g transform={`matrix(${m.join(',')})`} ref={groupRef} />
         <g transform={`matrix(${m.join(',')})`}>
@@ -148,10 +153,10 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
 
 // Hintergrund (Rasen, Streifen, Linien, Lichtverlauf). "memo" heißt: React zeichnet
 // ihn nur neu, wenn sich eine seiner Eigenschaften ändert – nicht bei jedem Hütchen.
-const Backdrop = memo(function Backdrop({ view, orientation, direction, look, uid }: {
-  view: ViewId; orientation: Orientation; direction: Direction; look: LookId; uid: string
+const Backdrop = memo(function Backdrop({ view, orientation, direction, look, uid, area }: {
+  view: ViewId; orientation: Orientation; direction: Direction; look: LookId; uid: string; area?: Viewport
 }) {
-  const { size, L, W, m, box } = computeFrame(view, orientation, direction)
+  const { size, L, W, m, box } = computeFrame(view, orientation, direction, area)
   const colors = LOOKS[look]
   const tile = box.w / 3.2 // Kachelgröße des Rasenbildes
   return (

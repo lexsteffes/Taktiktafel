@@ -27,16 +27,18 @@ export const SMALL: PitchSize = {
   areaWidth: 15, spot: 9, circle: 6, goalWidth: 5,
 }
 
-export type ViewId = 'full' | 'half' | 'third' | 'box' | 'wing' | 'free' | 'small'
+export type ViewId = 'full' | 'half' | 'third' | 'box' | 'wing' | 'free' | 'small' | 'custom'
 
 // Ein Ausschnitt: welcher Teil des Feldes sichtbar ist (in Metern)
 export interface Viewport { x0: number; x1: number; y0: number; y1: number }
 
 export interface ViewDef { size: PitchSize | null; viewport: Viewport }
 
-export function viewDef(view: ViewId): ViewDef {
+export function viewDef(view: ViewId, area?: Viewport): ViewDef {
   const F = FULL
   switch (view) {
+    // selbst gewählter Bereich des Großfeldes
+    case 'custom': return { size: F, viewport: area ?? { x0: F.length / 2, x1: F.length, y0: 0, y1: F.width } }
     case 'full': return { size: F, viewport: { x0: 0, x1: F.length, y0: 0, y1: F.width } }
     case 'half': return { size: F, viewport: { x0: F.length / 2, x1: F.length, y0: 0, y1: F.width } }
     case 'third': return { size: F, viewport: { x0: F.length * 2 / 3, x1: F.length, y0: 0, y1: F.width } }

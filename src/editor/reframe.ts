@@ -16,8 +16,8 @@ const REAL = new Set(['goal', 'minigoal', 'ladder'])
 
 export function reframe(doc: BoardDoc, direction: Direction): BoardDoc {
   if (direction === doc.direction) return doc
-  const A = frameOf(doc.view, doc.orientation, doc.direction, doc.zoom, doc.pan)
-  const B = frameOf(doc.view, doc.orientation, direction)
+  const A = frameOf(doc)
+  const B = frameOf({ ...doc, direction, zoom: undefined, pan: undefined })
   const s = B.box.w / A.box.w // Meter pro Bildbreite: neu / alt
   const map = (p: Pt): Pt => {
     const q = fwd(A.m, p)

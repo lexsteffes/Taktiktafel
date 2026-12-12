@@ -23,6 +23,7 @@ export function useCropDrag(crop: Crop, setCrop: (c: Crop) => void) {
   const drag = useRef<null | { mode: Mode; sx: number; sy: number; start: Crop }>(null)
   return {
     onPointerDown: (e: RPointerEvent<SVGSVGElement>) => {
+      e.preventDefault() // keine Textmarkierung beim Ziehen
       const p = toFrac(e)
       const mode = ((e.target as Element).getAttribute('data-crop') as Mode | null) ?? 'new'
       e.currentTarget.setPointerCapture(e.pointerId)

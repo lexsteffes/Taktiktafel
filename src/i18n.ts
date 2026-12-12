@@ -19,9 +19,11 @@ const texts = {
   'view.box': { de: 'Strafraum', fr: 'Surface', en: 'Box' },
   'view.wing': { de: 'Flügel', fr: 'Couloir', en: 'Wing' },
   'view.free': { de: 'Frei', fr: 'Libre', en: 'Blank' },
+  'view.custom': { de: 'Bereich wählen …', fr: 'Choisir la zone …', en: 'Pick area …' },
   'view.small': { de: 'Kleinfeld', fr: 'Petit terrain', en: 'Small pitch' },
 
   'orient.landscape': { de: 'Quer', fr: 'Paysage', en: 'Landscape' },
+  'orient.fit': { de: 'Passend', fr: 'Ajusté', en: 'Fit' },
   'orient.portrait': { de: 'Hoch', fr: 'Portrait', en: 'Portrait' },
 
   'look.across': { de: 'Streifen quer', fr: 'Bandes transv.', en: 'Stripes across' },
@@ -197,6 +199,7 @@ const texts = {
   'zoom.in': { de: 'Hineinzoomen', fr: 'Zoom avant', en: 'Zoom in' },
   'zoom.out': { de: 'Herauszoomen', fr: 'Zoom arrière', en: 'Zoom out' },
   'zoom.fit': { de: 'Ganzes Bild zeigen', fr: 'Afficher toute l’image', en: 'Show whole image' },
+  'area.hint': { de: 'Rahmen um den Feldteil ziehen, der gezeigt werden soll', fr: 'Tracez un cadre autour de la zone à afficher', en: 'Drag a frame around the part of the pitch to show' },
   'crop.choose': { de: 'Ausschnitt wählen …', fr: 'Choisir un cadrage …', en: 'Choose area …' },
   'crop.change': { de: 'Ausschnitt ändern …', fr: 'Modifier le cadrage …', en: 'Change area …' },
   'crop.remove': { de: 'Ganzes Bild exportieren', fr: 'Exporter l’image entière', en: 'Export whole image' },
