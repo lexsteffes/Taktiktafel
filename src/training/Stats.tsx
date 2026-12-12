@@ -7,37 +7,25 @@ import { t, type Lang, type TextKey } from '../i18n'
 import { asTraining, usePlayers } from './TrainingPage'
 import { fmtDate, isoToday, localeOf, parseIso, posGroup, POS_GROUPS, type TrainingData } from './model'
 
-type Period = '4w' | '3m' | 'season' | 'all'
 type Sort = 'pct' | 'name' | 'pos'
 
 const go = (hash: string) => { window.location.hash = hash }
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-
-function since(p: Period): string {
-  const d = new Date()
-  if (p === '4w') d.setDate(d.getDate() - 28)
-  else if (p === '3m') d.setMonth(d.getMonth() - 3)
-  else if (p === 'season') return `${d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1}-07-01`   // Saison ab 1. Juli
-  else return '0000-00-00'
-  return iso(d)
-}
-
 export function AttendanceStats({ lang, team }: { lang: Lang; team: TeamRow | null }) {
   const T = (k: TextKey, v?: Record<string, string | number>) => t(k, lang, v)
   const rows = useLive(() => db.tdocs.where('kind').equals('training').toArray(), [], [] as TrainingDocRow[])
   const players = usePlayers(team?.id ?? null)
-  const [period, setPeriod] = useState<Period>(() => (localStorage.getItem('taktiktafel.statsPeriod') as Period) || 'season')
+  // Zeitraum: leer = alles
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
   const [sort, setSort] = useState<Sort>('pct')
   const [open, setOpen] = useState<string | null>(null)
-  const pickPeriod = (p: Period) => { setPeriod(p); try { localStorage.setItem('taktiktafel.statsPeriod', p) } catch { /* egal */ } }
 
   const today = isoToday()
-  const from = since(period)
   const sessions = useMemo(() => rows
     .filter((r) => !r.deleted && (!team || !r.team_id || r.team_id === team.id))
     .map((r) => ({ id: r.id, d: asTraining(r.data) }))
-    .filter((x) => x.d.date && x.d.date <= today && x.d.date >= from && Object.values(x.d.att).some((a) => a?.s))
-    .sort((a, b) => (a.d.date + a.d.start).localeCompare(b.d.date + b.d.start)), [rows, team, today, from])
+    .filter((x) => x.d.date && x.d.date <= today && (!from || x.d.date >= from) && (!to || x.d.date <= to) && Object.values(x.d.att).some((a) => a?.s))
+    .sort((a, b) => (a.d.date + a.d.start).localeCompare(b.d.date + b.d.start)), [rows, team, today, from, to])
 
   const stats = useMemo(() => players.map((p) => {
     let yes = 0, no = 0, maybe = 0, none = 0
@@ -75,10 +63,10 @@ export function AttendanceStats({ lang, team }: { lang: Lang; team: TeamRow | nu
     <div className="tp-page st">
       <div className="tp-page-head">
         <div><div className="tp-kicker">{team?.name || T('tr.nav')}</div><h1>{T('st.title')}</h1></div>
-        <div className="st-periods">
-          {(['4w', '3m', 'season', 'all'] as Period[]).map((p) => (
-            <button key={p} className={period === p ? 'on' : ''} onClick={() => pickPeriod(p)}>{T(`st.p.${p}`)}</button>
-          ))}
+        <div className="st-range">
+          <label><span>{T('st.from')}</span><input type="date" value={from} max={to || today} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label><span>{T('st.to')}</span><input type="date" value={to} min={from || undefined} max={today} onChange={(e) => setTo(e.target.value)} /></label>
+          {(from || to) && <button className="tp-btn small ghost" onClick={() => { setFrom(''); setTo('') }}>{T('st.all')}</button>}
         </div>
       </div>
 
