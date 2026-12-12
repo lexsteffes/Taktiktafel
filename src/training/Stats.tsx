@@ -13,7 +13,7 @@ const go = (hash: string) => { window.location.hash = hash }
 export function AttendanceStats({ lang, team }: { lang: Lang; team: TeamRow | null }) {
   const T = (k: TextKey, v?: Record<string, string | number>) => t(k, lang, v)
   const rows = useLive(() => db.tdocs.where('kind').equals('training').toArray(), [], [] as TrainingDocRow[])
-  const players = usePlayers(team?.id ?? null)
+  const roster = usePlayers(team?.id ?? null, true)
   // Zeitraum: leer = alles
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -26,6 +26,10 @@ export function AttendanceStats({ lang, team }: { lang: Lang; team: TeamRow | nu
     .map((r) => ({ id: r.id, d: asTraining(r.data) }))
     .filter((x) => x.d.date && x.d.date <= today && (!from || x.d.date >= from) && (!to || x.d.date <= to) && Object.values(x.d.att).some((a) => a?.s))
     .sort((a, b) => (a.d.date + a.d.start).localeCompare(b.d.date + b.d.start)), [rows, team, today, from, to])
+
+  // aktuelle Spielerinnen + archivierte, die im Zeitraum eingetragen sind
+  const players = useMemo(() => roster.filter((p) => !p.archived || sessions.some((x) => x.d.att[p.id]?.s)), [roster, sessions])
+  const active = players.filter((p) => !p.archived).length || players.length
 
   const stats = useMemo(() => players.map((p) => {
     let yes = 0, no = 0, maybe = 0, none = 0
@@ -53,10 +57,12 @@ export function AttendanceStats({ lang, team }: { lang: Lang; team: TeamRow | nu
       : sort === 'pos' ? POS_GROUPS.indexOf(posGroup(a.p.position)) - POS_GROUPS.indexOf(posGroup(b.p.position)) || (a.p.number ?? 999) - (b.p.number ?? 999)
       : (b.pct ?? -1) - (a.pct ?? -1) || a.p.name.localeCompare(b.p.name))
 
-  const perSession = sessions.map((x) => ({ ...x, yes: players.filter((p) => x.d.att[p.id]?.s === 'yes').length }))
+  // Kadergröße je Training: aktuelle Spielerinnen + archivierte, die damals eingetragen waren
+  const perSession = sessions.map((x) => ({ ...x, yes: players.filter((p) => x.d.att[p.id]?.s === 'yes').length, size: players.filter((p) => !p.archived || x.d.att[p.id]?.s).length }))
   const avgYes = perSession.length ? perSession.reduce((s, x) => s + x.yes, 0) / perSession.length : 0
-  const avgPct = players.length ? Math.round((avgYes / players.length) * 100) : 0
-  const maxYes = Math.max(players.length, 1)
+  const avgPct = perSession.length ? Math.round((perSession.reduce((s, x) => s + x.yes / Math.max(x.size, 1), 0) / perSession.length) * 100) : 0
+  const avgSize = perSession.length ? Math.round(perSession.reduce((s, x) => s + x.size, 0) / perSession.length) : active
+  const maxYes = Math.max(...perSession.map((x) => x.size), 1)
   const tone = (pct: number | null) => (pct == null ? '' : pct >= 85 ? 'good' : pct >= 70 ? 'mid' : 'low')
 
   return (
@@ -79,7 +85,7 @@ export function AttendanceStats({ lang, team }: { lang: Lang; team: TeamRow | nu
           <div className="st-kpis">
             <div className="st-kpi"><b>{sessions.length}</b><span>{T('st.sessions')}</span></div>
             <div className={'st-kpi ' + tone(avgPct)}><b>{avgPct}%</b><span>{T('st.avg')}</span></div>
-            <div className="st-kpi"><b>{avgYes.toFixed(1).replace('.', lang === 'en' ? '.' : ',')}</b><span>{T('st.avgPlayers', { n: players.length })}</span></div>
+            <div className="st-kpi"><b>{avgYes.toFixed(1).replace('.', lang === 'en' ? '.' : ',')}</b><span>{T('st.avgPlayers', { n: avgSize })}</span></div>
           </div>
 
           <section className="tp-card st-chart">
@@ -88,9 +94,9 @@ export function AttendanceStats({ lang, team }: { lang: Lang; team: TeamRow | nu
               {perSession.slice(-30).map((x) => {
                 const d = parseIso(x.d.date)
                 return (
-                  <button key={x.id} className="st-bar" title={`${fmtDate(x.d.date, lang)} · ${x.yes}/${players.length}`} onClick={() => go('#/training/' + x.id)}>
+                  <button key={x.id} className="st-bar" title={`${fmtDate(x.d.date, lang)} · ${x.yes}/${x.size}`} onClick={() => go('#/training/' + x.id)}>
                     <span className="st-bar-n">{x.yes}</span>
-                    <span className="st-bar-col"><i className={tone(Math.round((x.yes / maxYes) * 100))} style={{ height: `${Math.max(4, (x.yes / maxYes) * 100)}%` }} /></span>
+                    <span className="st-bar-col"><i className={tone(Math.round((x.yes / Math.max(x.size, 1)) * 100))} style={{ height: `${Math.max(4, (x.yes / maxYes) * 100)}%` }} /></span>
                     <span className="st-bar-d">{d?.toLocaleDateString(localeOf(lang), { day: 'numeric', month: 'numeric' })}</span>
                   </button>
                 )
@@ -110,7 +116,7 @@ export function AttendanceStats({ lang, team }: { lang: Lang; team: TeamRow | nu
               <div key={s.p.id} className={'st-item' + (open === s.p.id ? ' open' : '')}>
                 <button className="st-row" onClick={() => setOpen(open === s.p.id ? null : s.p.id)}>
                   <span className={'tp-pos g-' + posGroup(s.p.position)} onClick={(e) => { e.stopPropagation(); setSort('pos') }}>{s.p.position || (s.p.number ?? '')}</span>
-                  <span className="st-name">{s.p.name || '—'}</span>
+                  <span className="st-name">{s.p.name || '—'}{s.p.archived && <small className="tp-arch">{T('team.archivedTag')}</small>}</span>
                   <span className="st-pct">
                     <span className="st-meter"><i className={tone(s.pct)} style={{ width: `${s.pct ?? 0}%` }} /></span>
                     <b className={tone(s.pct)}>{s.pct == null ? '–' : s.pct + '%'}</b>

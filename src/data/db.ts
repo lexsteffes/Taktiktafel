@@ -46,6 +46,8 @@ export interface PlayerRow {
   position: string | null
   photo: string | null
   sort: number
+  /** ausgeschieden: nicht mehr im Kader, bleibt aber in Statistik und alten Trainings */
+  archived?: boolean
   updated_at: string
   deleted: boolean
   dirty: 0 | 1

@@ -29,9 +29,10 @@ export function useTeam() {
   return { teams, team, pick }
 }
 
-export function usePlayers(teamId: string | null) {
+/** Kader der Mannschaft; archivierte nur mit withArchived */
+export function usePlayers(teamId: string | null, withArchived = false) {
   const all = useLive(() => db.players.toArray().then((a) => a.filter((p) => !p.deleted)), [], [] as PlayerRow[])
-  return useMemo(() => sortPlayers(teamId ? all.filter((p) => p.team_id === teamId) : all), [all, teamId])
+  return useMemo(() => sortPlayers(all.filter((p) => (!teamId || p.team_id === teamId) && (withArchived || !p.archived))), [all, teamId, withArchived])
 }
 
 export async function createTraining(teamId: string | null, from?: TrainingData) {
@@ -203,7 +204,9 @@ export function TrainingEditor({ id, lang, syncBadge }: { id: string; lang: Lang
   const set = (p: Partial<TrainingData>) => update((d) => ({ ...d, ...p }))
   const setEx = (i: number, p: Partial<Exercise>) => update((d) => ({ ...d, exercises: d.exercises.map((e, j) => (j === i ? { ...e, ...p } : e)) }))
 
-  const players = usePlayers(teamId)
+  // archivierte Spielerinnen nur, wenn sie in diesem Training schon eingetragen sind
+  const withArchived = usePlayers(teamId, true)
+  const players = useMemo(() => withArchived.filter((p) => !p.archived || !!doc?.att[p.id]?.s), [withArchived, doc])
   const team = teams.find((x) => x.id === teamId) ?? null
 
   if (row === undefined || (row && !row.deleted && !doc)) return <div className="splash" />
@@ -335,7 +338,7 @@ function AttendancePanel({ doc, players, lang, onChange }: { doc: TrainingData; 
           return (
             <div key={p.id} className={'tp-att-row' + (a.s ? ' s-' + a.s : '')}>
               <span className={'tp-pos g-' + posGroup(p.position)}>{p.position || (p.number ?? '')}</span>
-              <span className="tp-att-name">{p.name || '—'}</span>
+              <span className="tp-att-name">{p.name || '—'}{p.archived && <small className="tp-arch">{T('team.archivedTag')}</small>}</span>
               <span className="tp-seg">
                 <button type="button" className={'yes' + (a.s === 'yes' ? ' on' : '')} title={T('tr.yes')} onClick={() => setS(p.id, 'yes')}><Icon name="check" size={14} /></button>
                 <button type="button" className={'no' + (a.s === 'no' ? ' on' : '')} title={T('tr.no')} onClick={() => setS(p.id, 'no')}><Icon name="x" size={14} /></button>

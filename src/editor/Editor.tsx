@@ -80,7 +80,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const [exporting, setExporting] = useState<null | { label: string; p: number; result?: ExportResult; error?: string }>(null)
   const objsOf = (d: BoardDoc) => viewObjects(d, stepRef.current)
   // Kader & Playbooks (live aus der lokalen Datenbank)
-  const squad = useLive(() => db.players.toArray().then((a) => a.filter((p) => !p.deleted).sort((a, b) => (a.number ?? 999) - (b.number ?? 999))), [], [] as PlayerRow[])
+  const squad = useLive(() => db.players.toArray().then((a) => a.filter((p) => !p.deleted && !p.archived).sort((a, b) => (a.number ?? 999) - (b.number ?? 999))), [], [] as PlayerRow[])
   const allRoles = useLive(() => db.roles.toArray().then((a) => a.filter((r) => !r.deleted).sort((a, b) => a.sort - b.sort)), [], [] as RoleRow[])
   const books = useLive(() => db.playbooks.toArray().then((a) => a.filter((b) => !b.deleted)), [], [] as PlaybookRow[])
   const roster = useMemo(() => makeRoster(squad, allRoles), [squad, allRoles])

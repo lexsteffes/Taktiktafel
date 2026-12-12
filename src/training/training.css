@@ -460,3 +460,6 @@ textarea.tp-input { resize: vertical; line-height: 1.4; }
   .st-pct small { display: none; }
   .st-detail { padding-left: 10px; }
 }
+
+/* archivierte Spielerin */
+.tp-arch { margin-left: 6px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; vertical-align: 1px; }

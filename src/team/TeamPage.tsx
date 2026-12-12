@@ -110,6 +110,11 @@ function RosterTab({ T, players, team }: { T: TT; players: PlayerRow[]; team: Te
   }
   // nur die geänderten Felder speichern (nie eine veraltete Kopie der ganzen Zeile)
   const set = async (p: PlayerRow, patch: Partial<PlayerRow>) => { await savePlayer({ id: p.id, ...patch }); changed() }
+  const archived = players.filter((p) => p.archived)
+  const active = players.filter((p) => !p.archived)
+  const [showArchive, setShowArchive] = useState(false)
+  const del = (p: PlayerRow) => { if (window.confirm(T('team.confirmDeleteArchived', { name: p.name || '?' }))) set(p, { deleted: true }) }
+  const trash = <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.8 9.5h6.4L12 4" /></svg>
 
   return (
     <div className="roster">
@@ -117,14 +122,14 @@ function RosterTab({ T, players, team }: { T: TT; players: PlayerRow[]; team: Te
         <h1>{T('team.roster')} · {team.name}</h1>
         <button className="primary" onClick={add}>+ {T('team.addPlayer')}</button>
       </div>
-      {players.length === 0 && <p className="hint">{T('team.emptyRoster')}</p>}
+      {active.length === 0 && <p className="hint">{T('team.emptyRoster')}</p>}
       <input ref={fileInput} type="file" accept="image/*" hidden onChange={async (e) => {
         const f = e.target.files?.[0]; e.target.value = ''
         const p = players.find((x) => x.id === photoFor.current)
         if (f && p) set(p, { photo: await shrink(f) })
       }} />
       <div className="roster-list">
-        {players.map((p) => (
+        {active.map((p) => (
           <div key={p.id} className="roster-row">
             <button className="avatar" onClick={() => { photoFor.current = p.id; fileInput.current?.click() }} title={T('team.photo')}>
               {p.photo ? <img src={p.photo} alt="" /> : <span>{p.number ?? '+'}</span>}
@@ -136,12 +141,36 @@ function RosterTab({ T, players, team }: { T: TT; players: PlayerRow[]; team: Te
             <input className="pos-in" placeholder={T('team.position')} defaultValue={p.position ?? ''} key={'p' + p.id + p.position}
               onBlur={(e) => { if (e.target.value !== (p.position ?? '')) set(p, { position: e.target.value.trim() || null }) }} />
             {p.photo && <button className="link" onClick={() => set(p, { photo: null })}>{T('team.removePhoto')}</button>}
-            <button className="icon-btn" aria-label={T('action.delete')} onClick={() => { if (window.confirm(T('lib.confirmDelete', { name: p.name || '?' }))) set(p, { deleted: true }) }}>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.8 9.5h6.4L12 4" /></svg>
+            <button className="icon-btn" aria-label={T('team.archive')} title={T('team.archive') + ' – ' + T('team.archiveHint')} onClick={() => set(p, { archived: true })}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M2 3.5h12v3H2zM3 6.5v7h10v-7M6.5 9h3" /></svg>
             </button>
+            <button className="icon-btn" aria-label={T('action.delete')} title={T('action.delete')} onClick={() => del(p)}>{trash}</button>
           </div>
         ))}
       </div>
+      {archived.length > 0 && (
+        <div className="roster-archive">
+          <button className="link roster-archive-toggle" onClick={() => setShowArchive(!showArchive)}>
+            {showArchive ? '▾' : '▸'} {T('team.archivedList', { n: archived.length })}
+          </button>
+          {showArchive && (
+            <>
+              <p className="hint">{T('team.archiveHint')}</p>
+              <div className="roster-list">
+                {archived.map((p) => (
+                  <div key={p.id} className="roster-row archived">
+                    <span className="avatar">{p.photo ? <img src={p.photo} alt="" /> : <span>{p.number ?? ''}</span>}</span>
+                    <span className="arch-name">{p.name || '—'}</span>
+                    <span className="arch-pos">{p.position ?? ''}</span>
+                    <button className="link" onClick={() => set(p, { archived: false })}>{T('team.restore')}</button>
+                    <button className="icon-btn" aria-label={T('action.delete')} title={T('action.delete')} onClick={() => del(p)}>{trash}</button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -286,7 +315,7 @@ function PlaybooksTab({ T, players, team }: { T: TT; players: PlayerRow[]; team:
             <div className="login-msg">{T('team.affects', { name: book.name, n: used })}</div>
             <div className="field-label">{T('team.pickPlayer')}</div>
             <div className="pick-list">
-              {players.map((p) => {
+              {players.filter((p) => !p.archived || p.id === role.player_id).map((p) => {
                 const on = role.player_id === p.id
                 const elsewhere = roles.find((r) => r.player_id === p.id && r.id !== role.id)
                 return (

@@ -53,9 +53,19 @@ async function syncOnce() {
     await push('teams', await db.teams.where('dirty').equals(1).toArray(), (r: TeamRow) => ({
       id: r.id, name: r.name, short_name: r.short_name, kits: r.kits, updated_at: r.updated_at, deleted: r.deleted,
     }))
-    await push('players', await db.players.where('dirty').equals(1).toArray(), (r: PlayerRow) => ({
+    const playerRows = await db.players.where('dirty').equals(1).toArray()
+    const playerOut = (withArchive: boolean) => (r: PlayerRow) => ({
       id: r.id, team_id: r.team_id, name: r.name, number: r.number, position: r.position, photo: r.photo, sort: r.sort, updated_at: r.updated_at, deleted: r.deleted,
-    }))
+      ...(withArchive ? { archived: !!r.archived } : {}),
+    })
+    try {
+      await push('players', playerRows, playerOut(true))
+    } catch (e) {
+      // Spalte „archived“ fehlt noch in Supabase (07_archiv.sql nicht ausgeführt): ohne sie abgleichen
+      if (!String((e as { message?: string })?.message ?? e).includes('archived')) throw e
+      console.warn('Supabase: Spalte players.archived fehlt – bitte supabase/07_archiv.sql ausführen')
+      await push('players', playerRows, playerOut(false))
+    }
     await push('playbooks', await db.playbooks.where('dirty').equals(1).toArray(), (r: PlaybookRow) => ({
       id: r.id, team_id: r.team_id, name: r.name, formation: r.formation, updated_at: r.updated_at, deleted: r.deleted,
     }))
@@ -65,8 +75,8 @@ async function syncOnce() {
     await pull<TeamRow>(user, 'teams', (r) => ({
       id: r.id, name: r.name, short_name: r.short_name, kits: { ...DEFAULT_KITS, ...(r.kits ?? {}) }, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
     }))
-    await pull<PlayerRow>(user, 'players', (r) => ({
-      id: r.id, team_id: r.team_id ?? null, name: r.name, number: r.number, position: r.position, photo: r.photo, sort: r.sort ?? 0, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
+    await pull<PlayerRow>(user, 'players', (r, cur) => ({
+      id: r.id, team_id: r.team_id ?? null, name: r.name, number: r.number, position: r.position, photo: r.photo, sort: r.sort ?? 0, archived: r.archived ?? cur?.archived ?? false, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
     }))
     await pull<PlaybookRow>(user, 'playbooks', (r) => ({
       id: r.id, team_id: r.team_id ?? null, name: r.name, formation: r.formation, updated_at: r.updated_at, deleted: r.deleted, dirty: 0,
@@ -147,7 +157,7 @@ async function push<R extends { id: string; updated_at: string }>(table: LocalTa
 
 // ---------- 2. Herunterladen ----------
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function pull<R extends { id: string; updated_at: string; dirty: 0 | 1 }>(user: string, table: LocalTable, toLocal: (r: any) => R, limit = 200) {
+async function pull<R extends { id: string; updated_at: string; dirty: 0 | 1 }>(user: string, table: LocalTable, toLocal: (r: any, cur?: R) => R, limit = 200) {
   let since = localStorage.getItem(pullKey(user, table)) ?? '1970-01-01T00:00:00Z'
   for (;;) {
     const { data, error } = await supabase.from(remoteName(table)).select('*').gt('synced_at', since).order('synced_at').limit(limit)
@@ -159,7 +169,7 @@ async function pull<R extends { id: string; updated_at: string; dirty: 0 | 1 }>(
         const cur = await local.get(remote.id) as R | undefined
         // Lokal ungespeicherte, neuere Änderung? Dann behalten wir die lokale.
         if (cur && cur.dirty === 1 && cur.updated_at > remote.updated_at) continue
-        await local.put(toLocal(remote))
+        await local.put(toLocal(remote, cur))
       }
     })
     since = data[data.length - 1].synced_at

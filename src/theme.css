@@ -276,3 +276,13 @@ input[type='range'], .switch input { accent-color: var(--accent); }
 .pattern-colors { margin-top: 8px; }
 .pattern-colors .field-label { width: 100%; margin: 0 0 2px; }
 .kit-preview { gap: 18px; padding: 12px 8px; }
+
+/* Kader-Archiv */
+.roster-archive { margin-top: 28px; }
+.roster-archive-toggle { font-size: 15px; font-weight: 700; color: var(--muted); padding: 6px 0; }
+.roster-archive .hint { margin: 4px 0 10px; }
+.roster-row.archived { opacity: .75; box-shadow: none; border: 1px solid var(--border); }
+.roster-row.archived .avatar { display: grid; place-items: center; border-style: solid; filter: grayscale(1); }
+.roster-row.archived .arch-num { width: 34px; text-align: center; font-weight: 700; color: var(--muted); }
+.roster-row.archived .arch-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roster-row.archived .arch-pos { color: var(--muted); min-width: 40px; }
