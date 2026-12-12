@@ -167,7 +167,7 @@ export function centerOf(o: BoardObject): Pt {
 }
 
 export const EMPTY_DOC: BoardDoc = {
-  view: 'half', orientation: 'fit', direction: 'up', look: 'across', globalSize: 1, objects: [],
+  view: 'half', orientation: 'landscape', direction: 'up', look: 'across', globalSize: 1, objects: [],
 }
 
 // Zeichenreihenfolge: Zonen unten, dann Linien, Tore/Leitern, Spielsteine, Ball oben

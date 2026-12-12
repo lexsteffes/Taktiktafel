@@ -198,6 +198,7 @@ const texts = {
   'exp.gif': { de: 'GIF', fr: 'GIF', en: 'GIF' },
   'zoom.in': { de: 'Hineinzoomen', fr: 'Zoom avant', en: 'Zoom in' },
   'zoom.out': { de: 'Herauszoomen', fr: 'Zoom arrière', en: 'Zoom out' },
+  'zoom.type': { de: 'Prozent eintippen', fr: 'Saisir le pourcentage', en: 'Type a percentage' },
   'zoom.fit': { de: 'Ganzes Bild zeigen', fr: 'Afficher toute l’image', en: 'Show whole image' },
   'area.hint': { de: 'Rahmen um den Feldteil ziehen, der gezeigt werden soll', fr: 'Tracez un cadre autour de la zone à afficher', en: 'Drag a frame around the part of the pitch to show' },
   'crop.choose': { de: 'Ausschnitt wählen …', fr: 'Choisir un cadrage …', en: 'Choose area …' },

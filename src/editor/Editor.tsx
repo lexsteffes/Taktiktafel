@@ -10,7 +10,6 @@ import { Jersey, KIT_PATTERNS } from '../board/Jersey'
 import { useHistory } from '../board/useHistory'
 import { DEFAULT_KITS, textOn, type Crop, type KitId } from '../model'
 import { CropLayer, isFull, useCropDrag } from './crop'
-import { reframe } from './reframe'
 import { db, saveRole, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow } from '../data/db'
 import { scheduleSync } from '../data/sync'
 import { kitColors } from '../team/TeamPage'
@@ -63,7 +62,9 @@ interface EditorProps {
 }
 
 export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename, syncBadge }: EditorProps) {
-  const { doc, latest, commit, preview, undo, redo, canUndo, canRedo } = useHistory<BoardDoc>(initial)
+  // „Passend“ gibt es nicht mehr: solche Grafiken als Quer öffnen
+  const { doc, latest, commit, preview, undo, redo, canUndo, canRedo } = useHistory<BoardDoc>(
+    initial.orientation === 'fit' ? { ...initial, orientation: 'landscape', direction: initial.view === 'custom' ? initial.direction : bestDirection(initial.view, 'landscape') } : initial)
   const [tool, setTool] = useState<Tool>('select')
   const [selected, setSelected] = useState<string[]>([])
   const [multi, setMulti] = useState(false)
@@ -190,51 +191,19 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     commit(replaceObjects(objsOf(latest.current).map((o) => (ids.includes(o.id) ? fn(o) : o))))
   const setDocField = <K extends keyof BoardDoc>(key: K, value: BoardDoc[K]) => commit({ ...latest.current, [key]: value })
   // Ansicht/Format: Feld neu einpassen (Zoom und Export-Ausschnitt passen dann nicht mehr)
+  // Bildformat: immer Quer – nur beim ganzen Feld auch Hoch. Die Spielrichtung wird so gewählt,
+  // dass das Feld das Bild füllt (größtmögliches Feld).
   const setFraming = (view: ViewId, orientation: Orientation) => {
     const d = latest.current
-    const area = view === 'custom' ? d.area : undefined
-    // Passend: Spielrichtung bleibt (das Bild passt sich an); Quer/Hoch: Richtung, die das Bild am besten füllt
-    const direction = orientation === 'fit' ? d.direction : bestDirection(view, orientation, area)
-    commit({ ...d, view, orientation, direction, area, crop: undefined, zoom: undefined, pan: undefined })
+    const o: Orientation = view === 'full' && orientation === 'portrait' ? 'portrait' : 'landscape'
+    commit({ ...d, view, orientation: o, direction: bestDirection(view, o), area: undefined, crop: undefined, zoom: undefined, pan: undefined })
   }
-  // Spielrichtung: bei „Passend“ dreht sich das ganze Bild mit (gleiche Größe),
-  // bei Quer/Hoch bleibt das Bild und nur das Feld dreht sich darunter
-  const setDirection = (direction: Direction) => {
-    const d = latest.current
-    if (d.orientation === 'fit') commit({ ...d, direction, crop: undefined, zoom: undefined, pan: undefined })
-    else commit(reframe(d, direction))
-  }
-
-  // ---------- Feldbereich frei wählen ----------
-  // Während der Auswahl wird das ganze Feld gezeigt; der Rahmen ist ein Anteil dieses Bildes (0–1)
-  const [areaEdit, setAreaEdit] = useState<Crop | null>(null)
-  const areaEvents = useCropDrag(areaEdit ?? { x: 0, y: 0, w: 1, h: 1 }, setAreaEdit)
-  const fullSpec = (d: BoardDoc) => ({ view: 'full' as ViewId, orientation: 'fit' as Orientation, direction: d.direction })
-  const startArea = () => {
-    const d = latest.current
-    setPlaying(false); setSelected([]); setMarquee(null); setTool('select'); setCropEdit(null); setPanelOpen(false)
-    // aktuell sichtbaren Bereich als Startrahmen
-    const cur = frameOf(d), full = frameOf(fullSpec(d))
-    const inv = (m: number[], q: Pt) => { const det = m[0] * m[3] - m[1] * m[2], x = q.x - m[4], y = q.y - m[5]; return { x: (m[3] * x - m[2] * y) / det, y: (-m[1] * x + m[0] * y) / det } }
-    const fwd = (m: number[], p: Pt) => ({ x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5] })
-    const a = fwd(full.m, inv(cur.m, { x: cur.box.x, y: cur.box.y })), b = fwd(full.m, inv(cur.m, { x: cur.box.x + cur.box.w, y: cur.box.y + cur.box.h }))
-    const fx = (v: number) => Math.min(1, Math.max(0, (v - full.box.x) / full.box.w)), fy = (v: number) => Math.min(1, Math.max(0, (v - full.box.y) / full.box.h))
-    const x0 = fx(Math.min(a.x, b.x)), x1 = fx(Math.max(a.x, b.x)), y0 = fy(Math.min(a.y, b.y)), y1 = fy(Math.max(a.y, b.y))
-    // zeigt man schon (fast) alles, mit einem kleineren Rahmen starten, damit man ihn gleich anpassen kann
-    const whole = x1 - x0 > 0.85 && y1 - y0 > 0.85
-    setAreaEdit(!whole && x1 - x0 > 0.05 && y1 - y0 > 0.05 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0.5, y: 0.08, w: 0.45, h: 0.84 })
-  }
-  const applyArea = (c: Crop) => {
-    const d = latest.current
-    const full = frameOf(fullSpec(d))
-    const m = full.m
-    const inv = (q: Pt) => { const det = m[0] * m[3] - m[1] * m[2], x = q.x - m[4], y = q.y - m[5]; return { x: (m[3] * x - m[2] * y) / det, y: (-m[1] * x + m[0] * y) / det } }
-    const p = inv({ x: full.box.x + c.x * full.box.w, y: full.box.y + c.y * full.box.h })
-    const q = inv({ x: full.box.x + (c.x + c.w) * full.box.w, y: full.box.y + (c.y + c.h) * full.box.h })
-    const r1 = (v: number) => Math.round(v * 10) / 10
-    const area = { x0: r1(Math.min(p.x, q.x)), x1: r1(Math.max(p.x, q.x)), y0: r1(Math.min(p.y, q.y)), y1: r1(Math.max(p.y, q.y)) }
-    commit({ ...d, view: 'custom', area, orientation: 'fit', crop: undefined, zoom: undefined, pan: undefined })
-    setAreaEdit(null)
+  // Spielrichtung umdrehen (Spielerinnen bleiben an ihrem Platz auf dem Feld)
+  const setDirection = (direction: Direction) => commit({ ...latest.current, direction, crop: undefined, zoom: undefined, pan: undefined })
+  // nur die beiden Richtungen, bei denen das Feld das Bild füllt
+  const dirPair = (d: BoardDoc): Direction[] => {
+    const fits = d.orientation === 'fit' || d.view === 'custom' ? d.direction : bestDirection(d.view, d.orientation)
+    return fits === 'up' || fits === 'down' ? ['up', 'down'] : ['right', 'left']
   }
 
   // ---------- Zoom ----------
@@ -249,11 +218,13 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     const pan = { x: nb.x + nb.w / 2 - (f.base.x + f.base.w / 2), y: nb.y + nb.h / 2 - (f.base.y + f.base.h / 2) }
     return nz <= 1.001 ? { ...d, zoom: undefined, pan: undefined } : { ...d, zoom: Math.round(nz * 1000) / 1000, pan }
   }
-  const zoomBy = (factor: number) => commit(zoomed(latest.current, (latest.current.zoom ?? 1) * factor))
+  // Zoom in Prozent setzen (100–300), Mitte bleibt
+  const zoomTo = (pct: number) => { if (Number.isFinite(pct)) commit(zoomed(latest.current, Math.round(pct) / 100)) }
+  const zoomPct = Math.round((doc.zoom ?? 1) * 100)
   // Export-Ausschnitt bearbeiten (null = aus)
   const [cropEdit, setCropEdit] = useState<Crop | null>(null)
   const cropEvents = useCropDrag(cropEdit ?? { x: 0, y: 0, w: 1, h: 1 }, setCropEdit)
-  const startCrop = () => { setAreaEdit(null); setPanelOpen(false); setExportMenu(false); setPlaying(false); setSelected([]); setMarquee(null); setTool('select'); setCropEdit(latest.current.crop ?? { x: 0.12, y: 0.12, w: 0.76, h: 0.76 }) }
+  const startCrop = () => { setPanelOpen(false); setExportMenu(false); setPlaying(false); setSelected([]); setMarquee(null); setTool('select'); setCropEdit(latest.current.crop ?? { x: 0.12, y: 0.12, w: 0.76, h: 0.76 }) }
   const applyCrop = (c: Crop | null) => { commit({ ...latest.current, crop: c && !isFull(c) ? c : undefined }); setCropEdit(null) }
 
   const deleteSelected = () => {
@@ -578,7 +549,6 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       if (e.key === ' ' && isAnim) { e.preventDefault(); togglePlay() }
-      if (areaEdit) { if (e.key === 'Escape') setAreaEdit(null); if (e.key === 'Enter') applyArea(areaEdit); return }
       if (cropEdit) { if (e.key === 'Escape') setCropEdit(null); if (e.key === 'Enter') applyCrop(cropEdit); return }
       if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected()
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
@@ -828,18 +798,17 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
         <main className="stage" ref={stageRef}>
           {measure && <div className="measure" style={{ left: measure.x + 18, top: measure.y - 44 }}>{measure.text}</div>}
           {toast && <div className="toast">{toast}</div>}
-          {areaEdit && (
-            <div className="crop-bar">
-              <span>{T('area.hint')}</span>
-              <button className="chip" onClick={() => setAreaEdit(null)}>{T('print.cancel')}</button>
-              <button className="primary small" onClick={() => applyArea(areaEdit)}>{T('crop.apply')}</button>
-            </div>
-          )}
-          {!cropEdit && !areaEdit && (
+          {!cropEdit && (
             <div className="zoom-ctl">
-              <button onClick={() => zoomBy(1 / 1.25)} disabled={(doc.zoom ?? 1) <= 1} aria-label={T('zoom.out')} title={T('zoom.out')}>−</button>
-              <button className="zoom-val" onClick={() => commit({ ...latest.current, zoom: undefined, pan: undefined })} disabled={(doc.zoom ?? 1) <= 1} title={T('zoom.fit')}>{Math.round((doc.zoom ?? 1) * 100)} %</button>
-              <button onClick={() => zoomBy(1.25)} disabled={(doc.zoom ?? 1) >= MAX_ZOOM} aria-label={T('zoom.in')} title={T('zoom.in')}>+</button>
+              <button onClick={() => zoomTo(Math.ceil(zoomPct / 5) * 5 - 5)} disabled={zoomPct <= 100} aria-label={T('zoom.out')} title={T('zoom.out')}>−</button>
+              <label className="zoom-val" title={T('zoom.type')}>
+                <input key={zoomPct} inputMode="numeric" defaultValue={zoomPct} aria-label="Zoom"
+                  onFocus={(e) => e.target.select()}
+                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { (e.target as HTMLInputElement).value = String(zoomPct); (e.target as HTMLInputElement).blur() } }}
+                  onBlur={(e) => { const v = parseInt(e.target.value.replace(/\D/g, ''), 10); if (v && v !== zoomPct) zoomTo(Math.min(MAX_ZOOM * 100, Math.max(100, v))); else e.target.value = String(zoomPct) }} />%
+              </label>
+              <button onClick={() => zoomTo(Math.floor(zoomPct / 5) * 5 + 5)} disabled={zoomPct >= MAX_ZOOM * 100} aria-label={T('zoom.in')} title={T('zoom.in')}>+</button>
+              {zoomPct > 100 && <button className="zoom-fit" onClick={() => zoomTo(100)} title={T('zoom.fit')}>⤢</button>}
             </div>
           )}
           {cropEdit && (
@@ -852,12 +821,12 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
           )}
           <div className="pitch-frame">
             <Pitch
-              {...(areaEdit ? fullSpec(doc) : { view: doc.view, orientation: doc.orientation, direction: doc.direction, zoom: doc.zoom, pan: doc.pan, area: doc.area })}
+              view={doc.view} orientation={doc.orientation} direction={doc.direction} zoom={doc.zoom} pan={doc.pan} area={doc.area}
               look={doc.look}
               groupRef={groupRef}
-              overlay={(box, u) => (areaEdit ? <CropLayer box={box} u={u} crop={areaEdit} editing /> : cropEdit ? <CropLayer box={box} u={u} crop={cropEdit} editing />
+              overlay={(box, u) => (cropEdit ? <CropLayer box={box} u={u} crop={cropEdit} editing />
                 : doc.crop && !playing ? <CropLayer box={box} u={u} crop={doc.crop} editing={false} /> : null)}
-              svgProps={{ preserveAspectRatio: narrow ? 'xMidYMin meet' : 'xMidYMid meet', ...(areaEdit ? areaEvents : cropEdit ? cropEvents : playing ? { onPointerDown: () => setPlaying(false) } : { ...pinchEvents, onPointerCancelCapture: pinchEvents.onPointerUpCapture, onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }) }}
+              svgProps={{ preserveAspectRatio: narrow ? 'xMidYMin meet' : 'xMidYMid meet', ...(cropEdit ? cropEvents : playing ? { onPointerDown: () => setPlaying(false) } : { ...pinchEvents, onPointerCancelCapture: pinchEvents.onPointerUpCapture, onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }) }}
             >
               {({ u, counter }) => {
                 counterRef.current = counter
@@ -1209,19 +1178,20 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                   {VIEWS.map((v) => (
                     <button key={v} className={'chip' + (doc.view === v ? ' on' : '')} onClick={() => setFraming(v, doc.orientation)}>{T(`view.${v}` as TextKey)}</button>
                   ))}
-                  <button className={'chip' + (doc.view === 'custom' ? ' on' : '')} onClick={startArea}>{T('view.custom')}</button>
                 </div>
               </Field>
-              <Field label={T('label.format')}>
-                <div className="segmented three">
-                  {(['fit', 'landscape', 'portrait'] as Orientation[]).map((o) => (
-                    <button key={o} className={doc.orientation === o ? 'on' : ''} onClick={() => setFraming(doc.view, o)}>{T(`orient.${o}` as TextKey)}</button>
-                  ))}
-                </div>
-              </Field>
+              {(doc.view === 'full' || doc.orientation !== 'landscape') && (
+                <Field label={T('label.format')}>
+                  <div className="segmented two">
+                    {(['landscape', 'portrait'] as Orientation[]).map((o) => (
+                      <button key={o} className={doc.orientation === o ? 'on' : ''} onClick={() => setFraming(doc.view, o)}>{T(`orient.${o}` as TextKey)}</button>
+                    ))}
+                  </div>
+                </Field>
+              )}
               <Field label={T('label.direction')}>
-                <div className="segmented four">
-                  {DIRECTIONS.map(([d, arrow]) => (
+                <div className="segmented two dirs">
+                  {DIRECTIONS.filter(([d]) => dirPair(doc).includes(d)).map(([d, arrow]) => (
                     <button key={d} className={doc.direction === d ? 'on' : ''} onClick={() => setDirection(d)} aria-label={d}>{arrow}</button>
                   ))}
                 </div>
