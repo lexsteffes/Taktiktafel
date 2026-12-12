@@ -14,6 +14,7 @@ import { Pitch } from '../pitch/Pitch'
 import { BoardItem } from '../board/Objects'
 import { frameAt, totalDuration, viewObjects } from '../anim/timeline'
 import { byLayer, type BoardDoc, type BoardObject } from '../model'
+import { FRAME_ASPECT } from '../pitch/Pitch'
 
 type Layer = 'all' | 'background' | 'objects'
 
@@ -26,8 +27,12 @@ async function grassAsData(): Promise<string> {
   return grassData
 }
 
+// Bildgröße: längste Seite = long; mit Ausschnitt dessen Seitenverhältnis
 function sizeFor(doc: BoardDoc, long: number) {
-  return doc.orientation === 'portrait' ? { w: Math.round(long * 2 / 3 / 2) * 2, h: long } : { w: long, h: Math.round(long * 2 / 3 / 2) * 2 }
+  const c = doc.crop
+  const a = FRAME_ASPECT[doc.orientation] * (c ? c.w / c.h : 1)
+  const even = (n: number) => Math.max(2, Math.round(n / 2) * 2)
+  return a >= 1 ? { w: long, h: even(long / a) } : { w: even(long * a), h: long }
 }
 
 // Schriften für Bilder: ein SVG-Bild sieht die Schriften der App nicht,
@@ -57,7 +62,13 @@ async function svgString(doc: BoardDoc, objs: BoardObject[], layer: Layer, w: nu
   // in eine feste Breite umrechnen – so wirken sie im Export wie auf dem Bildschirm
   const vbw = Number(svg.match(/viewBox="[^"]*?\s[^\s"]+\s([^\s"]+)\s/)?.[1] ?? 100)
   svg = svg.replace(/<[^>]*class="pitch-lines"[^>]*>/g, (tag) =>
-    tag.replace(/stroke-width="([\d.]+)"/, (_m, v) => `stroke-width="${(Number(v) * vbw / 820).toFixed(4)}"`).replace(' class="pitch-lines"', ''))
+    tag.replace(/stroke-width="([\d.]+)"/, (_m, v) => `stroke-width="${(Number(v) * vbw * (doc.crop?.w ?? 1) / 820).toFixed(4)}"`).replace(' class="pitch-lines"', ''))
+  // Ausschnitt: nur den gewählten Teil des Bildes zeigen (bleibt Vektorgrafik, also scharf)
+  const c = doc.crop
+  if (c) svg = svg.replace(/viewBox="([^"]+)"/, (_m, vb: string) => {
+    const [x, y, bw, bh] = vb.split(/\s+/).map(Number)
+    return `viewBox="${x + c.x * bw} ${y + c.y * bh} ${c.w * bw} ${c.h * bh}"`
+  })
   if (layer !== 'objects') svg = svg.split(grassTexture).join(await grassAsData())
   if (layer !== 'background') {
     const css = await embeddedFonts()

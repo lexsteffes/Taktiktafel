@@ -286,3 +286,10 @@ input[type='range'], .switch input { accent-color: var(--accent); }
 .roster-row.archived .arch-num { width: 34px; text-align: center; font-weight: 700; color: var(--muted); }
 .roster-row.archived .arch-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .roster-row.archived .arch-pos { color: var(--muted); min-width: 40px; }
+
+/* Export-Ausschnitt */
+.card-menu-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+.crop-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
+  background: var(--surface, #fff); border-radius: 16px; box-shadow: var(--shadow); padding: 8px 10px 8px 16px; max-width: calc(100% - 24px); }
+.crop-bar span { font-size: 13px; font-weight: 600; margin-right: 4px; }
+@media (min-width: 700px) { .crop-bar { flex-wrap: nowrap; white-space: nowrap; width: max-content; } }

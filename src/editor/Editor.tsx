@@ -2,13 +2,14 @@
 // Jede Änderung wird automatisch gespeichert (erst auf dem Gerät, dann in der Cloud).
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
-import { Pitch, LOOKS, bestDirection, type Direction, type LookId, type Orientation } from '../pitch/Pitch'
+import { Pitch, LOOKS, bestDirection, bestOrientation, type Direction, type LookId, type Orientation } from '../pitch/Pitch'
 import type { ViewId } from '../pitch/geometry'
 import { t, type Lang, type TextKey } from '../i18n'
 import { BoardItem, type HandleKind } from '../board/Objects'
 import { Jersey, KIT_PATTERNS } from '../board/Jersey'
 import { useHistory } from '../board/useHistory'
-import { DEFAULT_KITS, textOn, type KitId } from '../model'
+import { DEFAULT_KITS, textOn, type Crop, type KitId } from '../model'
+import { CropLayer, isFull, useCropDrag } from './crop'
 import { db, saveRole, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow } from '../data/db'
 import { scheduleSync } from '../data/sync'
 import { kitColors } from '../team/TeamPage'
@@ -187,8 +188,20 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const update = (fn: (o: BoardObject) => BoardObject, ids = selected) =>
     commit(replaceObjects(objsOf(latest.current).map((o) => (ids.includes(o.id) ? fn(o) : o))))
   const setDocField = <K extends keyof BoardDoc>(key: K, value: BoardDoc[K]) => commit({ ...latest.current, [key]: value })
+  // Ansicht/Format/Spielrichtung passen immer so zusammen, dass das Feld das Bild füllt –
+  // so bleiben Maßstab und Größen beim Wechsel gleich (ein Export-Ausschnitt passt dann nicht mehr)
   const setFraming = (view: ViewId, orientation: Orientation) =>
-    commit({ ...latest.current, view, orientation, direction: bestDirection(view, orientation) })
+    commit({ ...latest.current, view, orientation, direction: bestDirection(view, orientation), crop: undefined })
+  const setDirection = (direction: Direction) => {
+    const d = latest.current
+    const orientation = bestOrientation(d.view, direction)
+    commit({ ...d, direction, orientation, crop: orientation === d.orientation ? d.crop : undefined })
+  }
+  // Export-Ausschnitt bearbeiten (null = aus)
+  const [cropEdit, setCropEdit] = useState<Crop | null>(null)
+  const cropEvents = useCropDrag(cropEdit ?? { x: 0, y: 0, w: 1, h: 1 }, setCropEdit)
+  const startCrop = () => { setExportMenu(false); setPlaying(false); setSelected([]); setMarquee(null); setTool('select'); setCropEdit(latest.current.crop ?? { x: 0.12, y: 0.12, w: 0.76, h: 0.76 }) }
+  const applyCrop = (c: Crop | null) => { commit({ ...latest.current, crop: c && !isFull(c) ? c : undefined }); setCropEdit(null) }
 
   const deleteSelected = () => {
     if (!selected.length) return
@@ -434,11 +447,12 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       const tag = (e.target as HTMLElement).tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       if (e.key === ' ' && isAnim) { e.preventDefault(); togglePlay() }
+      if (cropEdit) { if (e.key === 'Escape') setCropEdit(null); if (e.key === 'Enter') applyCrop(cropEdit); return }
       if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected()
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo() }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); setSelected(objsOf(latest.current).map((o) => o.id)) }
-      if (e.key === 'Escape') { setSelected([]); setTool('select') }
+      if (e.key === 'Escape') { setSelected([]); setTool('select'); setCropEdit(null) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -556,6 +570,9 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                 <button onClick={() => runExport('mp4')} disabled={!isAnim || !canExportVideo()}>{T('exp.mp4')}</button>
                 <button onClick={() => runExport('gif')} disabled={!isAnim}>{T('exp.gif')}</button>
                 {!isAnim && <div className="card-menu-label">{T('exp.onlyAnim')}</div>}
+                <div className="card-menu-sep" />
+                <button onClick={startCrop}>{doc.crop ? T('crop.change') : T('crop.choose')}</button>
+                {doc.crop && <button onClick={() => { setExportMenu(false); applyCrop(null) }}>{T('crop.remove')}</button>}
               </div>
             )}
           </div>
@@ -679,11 +696,21 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
         <main className="stage" ref={stageRef}>
           {measure && <div className="measure" style={{ left: measure.x + 18, top: measure.y - 44 }}>{measure.text}</div>}
           {toast && <div className="toast">{toast}</div>}
+          {cropEdit && (
+            <div className="crop-bar">
+              <span>{T('crop.hint')}</span>
+              <button className="chip" onClick={() => setCropEdit(null)}>{T('print.cancel')}</button>
+              <button className="chip" onClick={() => applyCrop(null)}>{T('crop.whole')}</button>
+              <button className="primary small" onClick={() => applyCrop(cropEdit)}>{T('crop.apply')}</button>
+            </div>
+          )}
           <div className="pitch-frame">
             <Pitch
               view={doc.view} orientation={doc.orientation} direction={doc.direction} look={doc.look}
               groupRef={groupRef}
-              svgProps={{ preserveAspectRatio: narrow ? 'xMidYMin meet' : 'xMidYMid meet', ...(playing ? { onPointerDown: () => setPlaying(false) } : { onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }) }}
+              overlay={(box, u) => (cropEdit ? <CropLayer box={box} u={u} crop={cropEdit} editing />
+                : doc.crop && !playing ? <CropLayer box={box} u={u} crop={doc.crop} editing={false} /> : null)}
+              svgProps={{ preserveAspectRatio: narrow ? 'xMidYMin meet' : 'xMidYMid meet', ...(cropEdit ? cropEvents : playing ? { onPointerDown: () => setPlaying(false) } : { onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }) }}
             >
               {({ u, counter }) => {
                 counterRef.current = counter
@@ -1047,7 +1074,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
               <Field label={T('label.direction')}>
                 <div className="segmented four">
                   {DIRECTIONS.map(([d, arrow]) => (
-                    <button key={d} className={doc.direction === d ? 'on' : ''} onClick={() => setDocField('direction', d)} aria-label={d}>{arrow}</button>
+                    <button key={d} className={doc.direction === d ? 'on' : ''} onClick={() => setDirection(d)} aria-label={d}>{arrow}</button>
                   ))}
                 </div>
               </Field>

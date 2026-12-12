@@ -38,6 +38,15 @@ function rotation(dir: Direction, L: number, W: number) {
   }
 }
 
+// Welches Bildformat passt am besten zu Ansicht + Spielrichtung? (beim Wechsel der Spielrichtung,
+// damit das Feld das Bild weiter füllt und Maßstab/Größen gleich bleiben)
+export function bestOrientation(view: ViewId, direction: Direction): Orientation {
+  const { viewport: v } = viewDef(view)
+  const flat = direction === 'right' || direction === 'left'
+  const aspect = flat ? (v.x1 - v.x0) / (v.y1 - v.y0) : (v.y1 - v.y0) / (v.x1 - v.x0)
+  return Math.abs(Math.log(aspect / FRAME_ASPECT.landscape)) <= Math.abs(Math.log(aspect / FRAME_ASPECT.portrait)) ? 'landscape' : 'portrait'
+}
+
 // Welche Spielrichtung füllt das Bild am besten? (wird beim Wechsel der Ansicht vorgeschlagen)
 export function bestDirection(view: ViewId, orientation: Orientation): Direction {
   const { viewport: v } = viewDef(view)
@@ -59,6 +68,8 @@ interface Props {
   groupRef?: Ref<SVGGElement>       // für die Umrechnung Bildschirm -> Meter
   svgProps?: SVGProps<SVGSVGElement> // z. B. Finger-/Maus-Ereignisse
   layer?: 'all' | 'background' | 'objects' // für den Export: nur Hintergrund oder nur Objekte
+  // Zeichnung über dem ganzen Bild in Bild-Koordinaten (z. B. Export-Ausschnitt), u = Bildschirm-Einheit
+  overlay?: (box: { x: number; y: number; w: number; h: number }, u: number) => ReactNode
 }
 
 const MARGIN = 3 // Rand um den Ausschnitt in Metern
@@ -84,7 +95,7 @@ function computeFrame(view: ViewId, orientation: Orientation, direction: Directi
   return { size, L, W, m, counter, box: { x: bx, y: by, w: bw, h: bh }, radius: Math.min(bw, bh) * 0.022 }
 }
 
-export function Pitch({ view, orientation, direction, look, children, groupRef, svgProps, layer = 'all' }: Props) {
+export function Pitch({ view, orientation, direction, look, children, groupRef, svgProps, layer = 'all', overlay }: Props) {
   const uid = useId().replace(/:/g, '')
   const { m, counter, box, radius } = computeFrame(view, orientation, direction)
 
@@ -114,6 +125,7 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
       {look === 'white' && layer !== 'objects' && (
         <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={radius} fill="none" stroke="#2A323D" strokeWidth={1} className="pitch-lines" pointerEvents="none" />
       )}
+      {overlay?.(box, Math.max(box.w, box.h) / 62)}
     </svg>
   )
 }

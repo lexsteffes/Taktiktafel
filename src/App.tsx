@@ -121,7 +121,8 @@ function EditorPage({ id, lang, setLang, badge }: { id: string; lang: Lang; setL
   const onSave = useCallback((data: BoardDoc) => {
     updateBoard(id, { data, kind: (data.steps?.length ?? 0) > 1 ? 'animation' : 'graphic' }).then(() => scheduleSync())
   }, [id])
-  const onRename = useCallback((title: string) => { updateBoard(id, { title }).then(() => scheduleSync()) }, [id])
+  // neuer Titel gilt sofort (auch für den Dateinamen beim Export)
+  const onRename = useCallback((title: string) => { setRow((r) => (r ? { ...r, title } : r)); updateBoard(id, { title }).then(() => scheduleSync()) }, [id])
   const back = () => { window.location.hash = '#/library' }
 
   if (row === undefined) return <div className="splash" />

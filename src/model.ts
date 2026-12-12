@@ -73,7 +73,11 @@ export interface BoardDoc {
   steps?: Step[]             // Animation: Positionen je Schritt (leer = normale Grafik)
   loop?: boolean             // Animation endlos wiederholen
   speed?: number             // Abspieltempo (1 = normal)
+  crop?: Crop                // Export-Ausschnitt (Anteile des Bildes, 0–1)
 }
+
+/** Ausschnitt für den Export, als Anteil des Bildes (0–1) */
+export interface Crop { x: number; y: number; w: number; h: number }
 
 // 16 Farben zur Auswahl (+ eigene Farbe über den Farbwähler)
 export const COLORS = [
