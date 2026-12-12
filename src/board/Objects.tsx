@@ -7,6 +7,7 @@
 
 import type { PointerEvent } from 'react'
 import { darker, lighter, textOn, type BoardObject, type Pt } from '../model'
+import { DiscPattern, Jersey } from './Jersey'
 
 export type HandleKind = 'p0' | 'p1' | 'mid' | 'rotate'
 
@@ -130,17 +131,15 @@ function Player({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
 
       {shape === 'circle' || shape === 'vision' ? (
         <>
-          <circle r={1.3} fill={c} stroke={ring} strokeWidth={0.2} />
+          <circle r={1.3} fill={c} />
+          <DiscPattern id={obj.id} pattern={obj.pattern} color2={obj.color2} />
+          <circle r={1.3} fill="none" stroke={ring} strokeWidth={0.2} />
           {shape === 'vision' && <path d="M-0.42 -1.02 L0 -1.55 L0.42 -1.02 Z" fill={ring} />}
         </>
       ) : shape === 'triangle' ? (
         <path d="M0 -1.45 L1.35 0.95 L-1.35 0.95 Z" fill={c} stroke={ring} strokeWidth={0.18} strokeLinejoin="round" />
       ) : shape === 'shirt' ? (
-        <g>
-          <path d={SHIRT} transform="translate(0 0.16)" fill="#000" opacity={0.22} />
-          <path d={SHIRT} fill={c} stroke={darker(c, 0.35)} strokeWidth={0.07} strokeLinejoin="round" />
-          <path d="M-0.42 -1.18 Q0 -0.82 0.42 -1.18" fill="none" stroke={darker(c, 0.35)} strokeWidth={0.07} />
-        </g>
+        <Jersey id={obj.id} color={c} trim={obj.numColor} pattern={obj.pattern} color2={obj.color2} />
       ) : (
         <g>
           <clipPath id={clipId}><circle r={1.2} /></clipPath>
@@ -154,8 +153,9 @@ function Player({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
 
       <g transform={`rotate(${textTurn})`} style={{ pointerEvents: 'none', userSelect: 'none' }}>
         {num && shape !== 'photo' && (
-          <text y={shape === 'triangle' ? 0.32 : shape === 'shirt' ? 0.12 : 0.02} textAnchor="middle" dominantBaseline="central" fill={fg}
-            fontSize={num.length > 2 ? 0.9 : 1.15} fontWeight={700} fontFamily="Inter, system-ui, sans-serif" letterSpacing={-0.03}>
+          <text y={shape === 'triangle' ? 0.32 : shape === 'shirt' ? 0.14 : 0.02} textAnchor="middle" dominantBaseline="central" fill={fg}
+            fontSize={(num.length > 2 ? 0.9 : 1.15) * (shape === 'shirt' ? 0.92 : 1)} fontWeight={shape === 'shirt' ? 800 : 700} fontFamily="Inter, system-ui, sans-serif" letterSpacing={-0.03}
+            {...(obj.pattern && obj.pattern !== 'plain' && obj.color2 ? { stroke: c, strokeWidth: 0.12, paintOrder: 'stroke' } : {})}>
             {num}
           </text>
         )}
@@ -250,7 +250,6 @@ function TextBox({ obj }: { obj: BoardObject }) {
   )
 }
 
-const SHIRT = 'M-0.55 -1.32 L-1.45 -0.9 L-1.1 -0.05 L-0.78 -0.2 L-0.78 1.3 Q0 1.42 0.78 1.3 L0.78 -0.2 L1.1 -0.05 L1.45 -0.9 L0.55 -1.32 Q0 -0.95 -0.55 -1.32 Z'
 
 function Ball() {
   const pt = (r: number, deg: number) => {

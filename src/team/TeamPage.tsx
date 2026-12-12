@@ -12,7 +12,8 @@ import { FORMATIONS, shortName } from '../data/roster'
 import { t, type Lang, type TextKey } from '../i18n'
 import { Pitch } from '../pitch/Pitch'
 import { BoardItem } from '../board/Objects'
-import { COLORS, DEFAULT_KITS, type BoardObject, type Kit, type KitId, type Pt } from '../model'
+import { COLORS, DEFAULT_KITS, type BoardObject, type Kit, type KitId, type KitPattern, type Pt } from '../model'
+import { Jersey, KIT_PATTERNS } from '../board/Jersey'
 
 interface Props { lang: Lang; onBack: () => void; syncBadge: React.ReactNode; initialTab?: 'team' | 'roster' | 'playbooks' }
 
@@ -308,9 +309,11 @@ function PlaybooksTab({ T, players, team }: { T: TT; players: PlayerRow[]; team:
   )
 }
 
-export function kitColors(kit: Kit, roleLabel: string): { color: string; numColor: string } {
+export function kitColors(kit: Kit, roleLabel: string): { color: string; numColor: string; pattern: KitPattern; color2?: string } {
   const gk = /^(TW|GK|G)\b/i.test(roleLabel.trim())
-  return gk ? { color: kit.keeper, numColor: kit.keeperNumber } : { color: kit.shirt, numColor: kit.number }
+  return gk
+    ? { color: kit.keeper, numColor: kit.keeperNumber, pattern: 'plain', color2: undefined }
+    : { color: kit.shirt, numColor: kit.number, pattern: kit.pattern ?? 'plain', color2: kit.shirt2 }
 }
 
 // ---------------------------------------------------------------------------
@@ -343,10 +346,22 @@ function TeamTab({ T, team, onNew, onDeleted }: { T: TT; team: TeamRow; onNew: (
             <div key={id} className="kit-card">
               <div className="kit-title">{T(`kit.${id}`)}</div>
               <div className="kit-preview">
-                <KitShirt shirt={kit.shirt} number={kit.number} n="8" />
-                <KitShirt shirt={kit.keeper} number={kit.keeperNumber} n="1" />
+                <KitShirt id={id + '-f'} shirt={kit.shirt} number={kit.number} n="8" pattern={kit.pattern} color2={kit.shirt2} />
+                <KitShirt id={id + '-k'} shirt={kit.keeper} number={kit.keeperNumber} n="1" />
               </div>
               <ColorRow label={T('kit.shirt')} value={kit.shirt} onPick={(c) => setKit(id, { shirt: c })} />
+              <div className="color-row">
+                <span>{T('kit.pattern')}</span>
+                <div className="kit-patterns">
+                  {KIT_PATTERNS.map((p) => (
+                    <button key={p} title={T(`kit.p.${p}`)} className={'kit-pat' + ((kit.pattern ?? 'plain') === p ? ' on' : '')}
+                      onClick={() => setKit(id, { pattern: p, shirt2: kit.shirt2 ?? (kit.number.toUpperCase() === kit.shirt.toUpperCase() ? '#FFFFFF' : kit.number) })}>
+                      <KitShirt id={`${id}-p-${p}`} shirt={kit.shirt} number={kit.number} pattern={p} color2={kit.shirt2 ?? kit.number} size={34} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {(kit.pattern ?? 'plain') !== 'plain' && <ColorRow label={T('kit.shirt2')} value={kit.shirt2 ?? kit.number} onPick={(c) => setKit(id, { shirt2: c })} />}
               <ColorRow label={T('kit.number')} value={kit.number} onPick={(c) => setKit(id, { number: c })} />
               <ColorRow label={T('kit.keeper')} value={kit.keeper} onPick={(c) => setKit(id, { keeper: c })} />
               <ColorRow label={T('kit.keeperNumber')} value={kit.keeperNumber} onPick={(c) => setKit(id, { keeperNumber: c })} />
@@ -371,11 +386,11 @@ function ColorRow({ label, value, onPick }: { label: string; value: string; onPi
   )
 }
 
-function KitShirt({ shirt, number, n }: { shirt: string; number: string; n: string }) {
+function KitShirt({ id, shirt, number, n, pattern, color2, size = 72 }: { id: string; shirt: string; number: string; n?: string; pattern?: KitPattern; color2?: string; size?: number }) {
   return (
-    <svg width="64" height="64" viewBox="-1.7 -1.6 3.4 3.3" aria-hidden="true">
-      <path d="M-0.55 -1.32 L-1.45 -0.9 L-1.1 -0.05 L-0.78 -0.2 L-0.78 1.3 Q0 1.42 0.78 1.3 L0.78 -0.2 L1.1 -0.05 L1.45 -0.9 L0.55 -1.32 Q0 -0.95 -0.55 -1.32 Z" fill={shirt} stroke="rgba(0,0,0,0.35)" strokeWidth={0.06} />
-      <text y={0.2} textAnchor="middle" dominantBaseline="central" fontSize={1.1} fontWeight={700} fill={number} fontFamily="Inter, system-ui, sans-serif">{n}</text>
+    <svg width={size} height={size} viewBox="-1.75 -1.6 3.5 3.2" aria-hidden="true">
+      <Jersey id={'kit-' + id} color={shirt} trim={number} pattern={pattern} color2={color2} shadow={size > 40} />
+      {n && <text y={0.12} textAnchor="middle" dominantBaseline="central" fontSize={1.0} fontWeight={800} fill={number} stroke={shirt} strokeWidth={0.1} paintOrder="stroke" fontFamily="Inter, system-ui, sans-serif">{n}</text>}
     </svg>
   )
 }

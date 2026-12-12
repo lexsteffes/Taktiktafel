@@ -267,3 +267,12 @@ input[type='range'], .switch input { accent-color: var(--accent); }
   .flyout { left: 10px; top: 128px; }
   .panel .swatches { max-width: 380px; }
 }
+
+/* Trikotmuster-Auswahl (Mannschaft + Editor) */
+.kit-patterns { display: flex; flex-wrap: wrap; gap: 5px; }
+.kit-pat { display: flex; align-items: center; justify-content: center; padding: 3px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface2); }
+.kit-pat:hover { border-color: #B9C7B5; }
+.kit-pat.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.pattern-colors { margin-top: 8px; }
+.pattern-colors .field-label { width: 100%; margin: 0 0 2px; }
+.kit-preview { gap: 18px; padding: 12px 8px; }

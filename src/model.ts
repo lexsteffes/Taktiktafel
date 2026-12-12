@@ -11,6 +11,7 @@ export type ObjKind =
   | 'line' | 'zone' | 'text'
 
 export type Shape = 'circle' | 'triangle' | 'shirt' | 'photo' | 'vision'
+export type KitPattern = 'plain' | 'stripes' | 'hoops' | 'halves' | 'sash' | 'sleeves'
 export type LineStyle = 'run' | 'pass' | 'dribble' | 'shot' | 'line' | 'free'
 export type ZoneShape = 'rect' | 'ellipse' | 'free'
 export interface Pt { x: number; y: number }
@@ -25,6 +26,8 @@ export interface BoardObject {
   color: string
   number?: string    // Rückennummer (leer = keine Nummer)
   numColor?: string  // Farbe der Nummer (aus dem Trikotsatz der Mannschaft)
+  pattern?: KitPattern // Trikotmuster (Streifen, Ringel …)
+  color2?: string    // Zweitfarbe für das Muster
   name?: string      // Name unter der Spielerin
   shape?: Shape      // Darstellung der Spielerin
   photo?: string     // Foto (klein, als Bilddaten)
@@ -50,7 +53,7 @@ export interface BoardObject {
 
 // Trikotsätze einer Mannschaft
 export type KitId = 'home' | 'away' | 'third'
-export interface Kit { shirt: string; number: string; keeper: string; keeperNumber: string }
+export interface Kit { shirt: string; number: string; keeper: string; keeperNumber: string; pattern?: KitPattern; shirt2?: string }
 export type Kits = Record<KitId, Kit>
 export const DEFAULT_KITS: Kits = {
   home: { shirt: '#D93A40', number: '#FFFFFF', keeper: '#F2C230', keeperNumber: '#14171A' },

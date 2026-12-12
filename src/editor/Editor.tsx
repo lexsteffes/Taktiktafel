@@ -6,8 +6,9 @@ import { Pitch, LOOKS, bestDirection, type Direction, type LookId, type Orientat
 import type { ViewId } from '../pitch/geometry'
 import { t, type Lang, type TextKey } from '../i18n'
 import { BoardItem, type HandleKind } from '../board/Objects'
+import { Jersey, KIT_PATTERNS } from '../board/Jersey'
 import { useHistory } from '../board/useHistory'
-import { DEFAULT_KITS, type KitId } from '../model'
+import { DEFAULT_KITS, textOn, type KitId } from '../model'
 import { db, saveRole, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow } from '../data/db'
 import { scheduleSync } from '../data/sync'
 import { kitColors } from '../team/TeamPage'
@@ -808,6 +809,28 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                         <input ref={photoInput} type="file" accept="image/*" hidden onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = '' }} />
                         {players.some((p) => p.shape === 'photo') && (
                           <button className="chip full" onClick={() => photoInput.current?.click()}>{T('action.uploadPhoto')}</button>
+                        )}
+                      </Field>
+
+                      <Field label={T('kit.pattern')}>
+                        <div className="kit-patterns">
+                          {KIT_PATTERNS.map((pt) => (
+                            <button key={pt} title={T(`kit.p.${pt}`)} className={'kit-pat' + (players.every((p) => (p.pattern ?? 'plain') === pt) ? ' on' : '')}
+                              onClick={() => update((o) => (o.kind === 'player' ? { ...o, pattern: pt, color2: o.color2 ?? o.numColor ?? textOn(o.color) } : o))}>
+                              <svg width="30" height="30" viewBox="-1.75 -1.6 3.5 3.2" aria-hidden="true">
+                                <Jersey id={'ed-pat-' + pt} color={players[0].color} trim={players[0].numColor} pattern={pt} color2={players[0].color2 ?? players[0].numColor ?? textOn(players[0].color)} shadow={false} />
+                              </svg>
+                            </button>
+                          ))}
+                        </div>
+                        {players.some((p) => (p.pattern ?? 'plain') !== 'plain') && (
+                          <div className="mini-swatches pattern-colors">
+                            <span className="field-label">{T('kit.shirt2')}</span>
+                            {COLORS.map((c) => (
+                              <button key={c} aria-label={c} className={'mini' + (players.every((p) => p.color2?.toUpperCase() === c.toUpperCase()) ? ' on' : '')} style={{ background: c }}
+                                onClick={() => update((o) => (o.kind === 'player' ? { ...o, color2: c } : o))} />
+                            ))}
+                          </div>
                         )}
                       </Field>
 
