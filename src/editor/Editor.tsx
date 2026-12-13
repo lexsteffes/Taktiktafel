@@ -436,6 +436,14 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     // Griff ziehen
     preview(replaceObjects(cur.map((o) => {
       if (o.id !== g.id) return o
+      if (g.handle === 'path') {
+        // Laufweg biegen: Griff sitzt in der Kurvenmitte -> Versatz des Biegepunkts von der Streckenmitte
+        const prev = viewObjects(latest.current, stepRef.current - 1).find((x) => x.id === o.id)
+        if (!prev) return o
+        const mx = (prev.x + o.x) / 2, my = (prev.y + o.y) / 2
+        const path = { x: 2 * (p.x - mx), y: 2 * (p.y - my) }
+        return { ...o, path: Math.hypot(path.x, path.y) < 0.8 ? undefined : path }
+      }
       if (g.handle === 'rotate') {
         const real = ['goal', 'minigoal', 'ladder'].includes(o.kind)
         const deg = (Math.atan2(p.y - o.y, p.x - o.x) * 180) / Math.PI + 90 - (real ? 0 : g.counter)
@@ -794,21 +802,6 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
         <main className="stage" ref={stageRef}>
           {measure && <div className="measure" style={{ left: measure.x + 18, top: measure.y - 44 }}>{measure.text}</div>}
           {toast && <div className="toast">{toast}</div>}
-          {areaEdit && (
-            <div className="crop-bar">
-              <span>{T('area.hint')}</span>
-              <button className="chip" onClick={() => setAreaEdit(null)}>{T('print.cancel')}</button>
-              <button className="primary small" onClick={() => applyArea(areaEdit)}>{T('crop.apply')}</button>
-            </div>
-          )}
-          {cropEdit && (
-            <div className="crop-bar">
-              <span>{T('crop.hint')}</span>
-              <button className="chip" onClick={() => setCropEdit(null)}>{T('print.cancel')}</button>
-              <button className="chip" onClick={() => applyCrop(null)}>{T('crop.whole')}</button>
-              <button className="primary small" onClick={() => applyCrop(cropEdit)}>{T('crop.apply')}</button>
-            </div>
-          )}
           <div className="pitch-frame">
             <Pitch
               {...(areaEdit ? fullSpec(doc) : { view: doc.view, orientation: doc.orientation, direction: doc.direction, zoom: doc.zoom, pan: doc.pan, area: doc.area })}
@@ -823,6 +816,25 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                 counterRef.current = counter
                 return (
                   <>
+                    {ghosts.map((g) => {
+                      // Laufweg vom vorigen Schritt: dünn gestrichelt, nur im Editor, mit Griff zum Biegen
+                      const now = viewObjs.find((o) => o.id === g.id)!
+                      const mx = (g.x + now.x) / 2, my = (g.y + now.y) / 2
+                      const c = { x: mx + (now.path?.x ?? 0), y: my + (now.path?.y ?? 0) }
+                      const hx = (mx + c.x) / 2, hy = (my + c.y) / 2
+                      const sel = selected.length === 1 && selected[0] === g.id
+                      return (
+                        <g key={'path-' + g.id} className="run-path">
+                          <path d={`M${g.x} ${g.y} Q${c.x} ${c.y} ${now.x} ${now.y}`} fill="none" stroke="#fff" strokeOpacity={0.55}
+                            strokeWidth={u * 0.18} strokeDasharray={`${u * 0.6} ${u * 0.5}`} strokeLinecap="round" pointerEvents="none" />
+                          <circle cx={hx} cy={hy} r={u * (sel ? 0.55 : 0.4)} fill={sel ? '#FFB020' : '#fff'} fillOpacity={sel ? 1 : 0.6}
+                            stroke="rgba(0,0,0,0.35)" strokeWidth={u * 0.08} style={{ cursor: 'grab' }}
+                            onPointerDown={(e) => { setSelected([g.id]); onHandleDown(e, now, 'path') }} />
+                          <circle cx={hx} cy={hy} r={u * 0.9} fill="transparent"
+                            onPointerDown={(e) => { setSelected([g.id]); onHandleDown(e, now, 'path') }} />
+                        </g>
+                      )
+                    })}
                     {ghosts.map((g) => (
                       <g key={'ghost-' + g.id} pointerEvents="none">
                         <BoardItem obj={{ ...rf(g), fade: 0.28, name: '' }} k={kk} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
@@ -846,7 +858,22 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
               }}
             </Pitch>
           </div>
-          <div className="timeline">
+          {areaEdit && (
+            <div className="crop-bar">
+              <span>{T('area.hint')}</span>
+              <button className="chip" onClick={() => setAreaEdit(null)}>{T('print.cancel')}</button>
+              <button className="primary small" onClick={() => applyArea(areaEdit)}>{T('crop.apply')}</button>
+            </div>
+          )}
+          {cropEdit && (
+            <div className="crop-bar">
+              <span>{T('crop.hint')}</span>
+              <button className="chip" onClick={() => setCropEdit(null)}>{T('print.cancel')}</button>
+              <button className="chip" onClick={() => applyCrop(null)}>{T('crop.whole')}</button>
+              <button className="primary small" onClick={() => applyCrop(cropEdit)}>{T('crop.apply')}</button>
+            </div>
+          )}
+          <div className="timeline" style={areaEdit || cropEdit ? { display: 'none' } : undefined}>
             <button className={'play' + (playing ? ' on' : '')} onClick={togglePlay} disabled={!isAnim} aria-label={playing ? T('anim.pause') : T('anim.play')} title={playing ? T('anim.pause') : T('anim.play')}>
               {playing
                 ? <svg width="18" height="18" viewBox="0 0 14 14"><rect x="3" y="2" width="3" height="10" rx="1" fill="currentColor" /><rect x="8" y="2" width="3" height="10" rx="1" fill="currentColor" /></svg>
@@ -1148,6 +1175,9 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                       <input type="checkbox" checked={sel.every((o) => !o.hidden)} onChange={(e) => update((o) => ({ ...o, hidden: !e.target.checked }))} />
                       <span>{T('anim.visible', { n: step + 1 })}</span>
                     </label>
+                  )}
+                  {isAnim && step > 0 && sel.length === 1 && sel[0].path && (
+                    <button className="chip" onClick={() => update((o) => ({ ...o, path: undefined }))}>{T('anim.straight')}</button>
                   )}
                   {isAnim && (
                     <div className="vis-grid">

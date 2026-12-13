@@ -10,7 +10,7 @@ import { darker, lighter, textOn, type BoardObject, type Pt } from '../model'
 import { DiscPattern, Jersey } from './Jersey'
 
 // c01 = Ecke (p0.x, p1.y), c10 = Ecke (p1.x, p0.y) – die beiden anderen Ecken einer Zone
-export type HandleKind = 'p0' | 'p1' | 'mid' | 'rotate' | 'c01' | 'c10'
+export type HandleKind = 'p0' | 'p1' | 'mid' | 'rotate' | 'c01' | 'c10' | 'path'
 
 interface ItemProps {
   obj: BoardObject

@@ -48,6 +48,7 @@ export interface BoardObject {
   roleId?: string    // verknüpft mit einer Rolle im Playbook (Name/Nummer kommen von dort)
   playerId?: string  // direkt verknüpft mit einer Spielerin aus dem Kader
   hidden?: boolean   // in diesem Schritt ausgeblendet (Animation)
+  path?: Pt          // Animation: Biegung des Laufwegs vom vorigen Schritt (Versatz von der Streckenmitte)
   fade?: number      // nur beim Anzeigen: Deckkraft beim Ein-/Ausblenden
 }
 

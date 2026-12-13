@@ -14,13 +14,15 @@ export interface Geom {
   x: number; y: number; rotation: number
   points?: Pt[]; ctrl?: Pt | null
   hidden?: boolean
+  // Laufweg vom vorigen Schritt hierher: Biegung als Versatz des Biegepunkts von der Mitte der Strecke
+  path?: Pt
 }
 export interface Step { id: string; dur: number; o: Record<string, Geom> }
 
 export const DEFAULT_DUR = 1.5 // Sekunden für die Bewegung zum nächsten Schritt
 export const HOLD = 0.4        // kurze Pause auf jedem Schritt
 
-const geomOf = (o: BoardObject): Geom => ({ x: o.x, y: o.y, rotation: o.rotation, points: o.points, ctrl: o.ctrl, hidden: o.hidden })
+const geomOf = (o: BoardObject): Geom => ({ x: o.x, y: o.y, rotation: o.rotation, points: o.points, ctrl: o.ctrl, hidden: o.hidden, ...(o.path ? { path: o.path } : {}) })
 const isDrawing = (o: BoardObject) => o.kind === 'line' || o.kind === 'zone'
 
 export function stepCount(doc: BoardDoc) { return doc.steps?.length ?? 0 }
@@ -38,8 +40,8 @@ export function applyEdit(doc: BoardDoc, k: number, objs: BoardObject[]): BoardD
   const base = new Map(doc.objects.map((o) => [o.id, o]))
   const objects = objs.map((o) => {
     const b = base.get(o.id)
-    const { x, y, rotation, points, ctrl, hidden, ...look } = o
-    void x; void y; void rotation; void points; void ctrl; void hidden
+    const { x, y, rotation, points, ctrl, hidden, path, ...look } = o
+    void x; void y; void rotation; void points; void ctrl; void hidden; void path
     return b ? { ...b, ...look } : { ...o, hidden: undefined }
   })
   const steps = doc.steps.map((s, i) => {
@@ -65,7 +67,7 @@ export function addStep(doc: BoardDoc, k: number): { doc: BoardDoc; index: numbe
   }
   const cur = viewObjects(d, k)
   const next: Record<string, Geom> = {}
-  for (const o of cur) next[o.id] = { ...geomOf(o), hidden: o.kind === 'line' ? true : o.hidden }
+  for (const o of cur) { const { path, ...g } = geomOf(o); void path; next[o.id] = { ...g, hidden: o.kind === 'line' ? true : o.hidden } }
   const moved = new Set<string>()
   for (const line of cur) {
     if (line.kind !== 'line' || line.hidden || !line.points) continue
@@ -174,7 +176,10 @@ export function frameAt(doc: BoardDoc, t: number, speed = 1): BoardObject[] {
 
     const A0 = { x: a.x, y: a.y }, B0 = { x: b.x, y: b.y }
     let pos: Pt = { x: A0.x + (B0.x - A0.x) * u, y: A0.y + (B0.y - A0.y) * u }
-    if (Math.hypot(B0.x - A0.x, B0.y - A0.y) > 0.3) {
+    if (b.path && Math.hypot(B0.x - A0.x, B0.y - A0.y) > 0.3) {
+      // selbst gebogener Laufweg
+      pos = alongCurve(A0, { x: (A0.x + B0.x) / 2 + b.path.x, y: (A0.y + B0.y) / 2 + b.path.y }, B0, u)
+    } else if (Math.hypot(B0.x - A0.x, B0.y - A0.y) > 0.3) {
       // Passt ein Pfeil zu dieser Bewegung? Dann entlang des Pfeils laufen.
       let best: BoardObject | null = null, bestScore = 6
       for (const l of lines) {
