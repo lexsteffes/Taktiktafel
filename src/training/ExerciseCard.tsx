@@ -197,8 +197,8 @@ function Thumb({ doc, roster, step }: { doc: BoardDoc; roster: Roster; step: num
   return (
     <div className="thumb">
       <Pitch view={d.view} orientation={d.orientation} direction={d.direction} look={d.look} zoom={d.zoom} pan={d.pan} area={d.area}>
-        {({ u, counter }) => byLayer(viewObjects(d, step).filter((o) => !o.hidden).map((o) => resolve(o, roster))).map((o) => (
-          <BoardItem key={o.id} obj={o} k={1.0 * d.globalSize} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
+        {({ u, counter, ts }) => byLayer(viewObjects(d, step).filter((o) => !o.hidden).map((o) => resolve(o, roster))).map((o) => (
+          <BoardItem key={o.id} obj={o} k={d.globalSize * ts} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
         ))}
       </Pitch>
     </div>

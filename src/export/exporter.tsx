@@ -53,8 +53,8 @@ function embeddedFonts() {
 async function svgString(doc: BoardDoc, objs: BoardObject[], layer: Layer, w: number, h: number) {
   let svg = renderToStaticMarkup(
     <Pitch view={doc.view} orientation={doc.orientation} direction={doc.direction} look={doc.look} zoom={doc.zoom} pan={doc.pan} area={doc.area} layer={layer}>
-      {({ u, counter }) => byLayer(objs.filter((o) => !o.hidden)).map((o) => (
-        <BoardItem key={o.id} obj={o} k={1.0 * doc.globalSize} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
+      {({ u, counter, ts }) => byLayer(objs.filter((o) => !o.hidden)).map((o) => (
+        <BoardItem key={o.id} obj={o} k={doc.globalSize * ts} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
       ))}
     </Pitch>,
   )

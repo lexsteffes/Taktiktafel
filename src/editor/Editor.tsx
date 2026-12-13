@@ -880,17 +880,18 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                 : doc.crop && !playing ? <CropLayer box={box} u={u} crop={doc.crop} editing={false} /> : null)}
               svgProps={{ preserveAspectRatio: narrow ? 'xMidYMin meet' : 'xMidYMid meet', ...(areaEdit ? areaEvents : cropEdit ? cropEvents : playing ? { onPointerDown: () => setPlaying(false) } : { ...pinchEvents, onPointerCancelCapture: pinchEvents.onPointerUpCapture, onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }) }}
             >
-              {({ u, counter }) => {
+              {({ u, counter, ts }) => {
+                const kk = k * ts
                 counterRef.current = counter
                 return (
                   <>
                     {ghosts.map((g) => (
                       <g key={'ghost-' + g.id} pointerEvents="none">
-                        <BoardItem obj={{ ...rf(g), fade: 0.28, name: '' }} k={k} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
+                        <BoardItem obj={{ ...rf(g), fade: 0.28, name: '' }} k={kk} hu={u} counter={counter} selected={false} showHandles={false} onPointerDown={() => {}} />
                       </g>
                     ))}
                     {ordered.map((o) => (
-                      <BoardItem key={o.id} obj={o} k={k} hu={u} counter={counter}
+                      <BoardItem key={o.id} obj={o} k={kk} hu={u} counter={counter}
                         selected={!playing && selected.includes(o.id)} showHandles={!playing && selected.length === 1 && !isDraw}
                         linked={!playing && !!(o.roleId || o.playerId)} onPointerDown={onObjectDown} onHandleDown={onHandleDown} />
                     ))}
@@ -1180,7 +1181,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
 
                   {(tokens.length > 0 || lines.length > 0) && (
                     <Field label={lines.length && !tokens.length ? T('label.size') : T('size.selection')}>
-                      <Stepper value={sel.find((o) => o.kind !== 'zone')?.size ?? 1} min={0.3} max={3} step={0.05} factor={100} unit="%"
+                      <Stepper value={sel.find((o) => o.kind !== 'zone')?.size ?? 1} min={0.1} max={3} step={0.05} factor={100} unit="%"
                         onStart={slider.start} onEnd={() => { slider.end(); rememberSizes() }}
                         onLive={(v) => slider.live((o) => (o.kind === 'zone' ? o : { ...o, size: v }))} />
                     </Field>
@@ -1216,7 +1217,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
 
               <hr />
               <Field label={T('size.all')}>
-                <Stepper value={doc.globalSize} min={0.3} max={3} step={0.05} factor={100} unit="%" {...stepperEvents}
+                <Stepper value={doc.globalSize} min={0.1} max={3} step={0.05} factor={100} unit="%" {...stepperEvents}
                   onLive={(v) => { if (!sliderBefore.current) sliderBefore.current = latest.current; preview({ ...latest.current, globalSize: v }) }} />
               </Field>
               <p className="hint small">{T('hint.allSize')}</p>

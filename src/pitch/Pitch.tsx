@@ -56,7 +56,9 @@ interface Props {
   look: LookId
   // alles, was auf dem Feld liegt, in Metern. u = Grundgröße für Spielsteine,
   // counter = Gegendrehung, damit Nummern immer aufrecht stehen
-  children?: (ctx: { u: number; counter: number }) => ReactNode
+  // ts = Faktor für die Größe der Spielsteine: beim Zoomen und bei einem selbst gewählten Bereich
+  // bleiben sie am Bildschirm so groß wie in der Ansicht „Halb“ (das Feld wird größer, die Steine nicht)
+  children?: (ctx: { u: number; counter: number; ts: number }) => ReactNode
   groupRef?: Ref<SVGGElement>       // für die Umrechnung Bildschirm -> Meter
   svgProps?: SVGProps<SVGSVGElement> // z. B. Finger-/Maus-Ereignisse
   layer?: 'all' | 'background' | 'objects' // für den Export: nur Hintergrund oder nur Objekte
@@ -93,6 +95,13 @@ function computeFrame(view: ViewId, orientation: Orientation, direction: Directi
 }
 
 export type Box = { x: number; y: number; w: number; h: number }
+
+// Bildbreite der Ansicht „Halb“ (Quer) – Bezug für die Größe der Spielsteine
+const HALF_W = computeFrame('half', 'landscape', 'up').box.w
+/** Größenfaktor für Spielsteine (siehe children): Zoom und eigener Bereich vergrößern sie nicht */
+export function tokenScale(view: ViewId, base: Box, box: Box) {
+  return (view === 'custom' ? base.w / HALF_W : 1) * (box.w / base.w)
+}
 export const MAX_ZOOM = 3
 
 // Zoom (1 = ganzes Bild) und Verschiebung (Mitte, in Bild-Metern relativ zur Bildmitte).
@@ -139,8 +148,7 @@ export function Pitch({ view, orientation, direction, look, children, groupRef, 
         {/* unsichtbare Ebene für die Umrechnung Bildschirm -> Meter */}
         <g transform={`matrix(${m.join(',')})`} ref={groupRef} />
         <g transform={`matrix(${m.join(',')})`}>
-          {/* u hängt am ungezoomten Bild: beim Zoomen wird alles gleichmäßig größer, wie bei einer Kamera */}
-          {layer !== 'background' && children?.({ u: Math.max(f.box.w, f.box.h) / 62, counter })}
+          {layer !== 'background' && children?.({ u: Math.max(box.w, box.h) / 62, counter, ts: tokenScale(view, f.box, box) })}
         </g>
       </g>
       {look === 'white' && layer !== 'objects' && (
