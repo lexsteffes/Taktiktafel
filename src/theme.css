@@ -307,3 +307,17 @@ input[type='range'], .switch input { accent-color: var(--accent); }
 .stage { -webkit-user-select: none; user-select: none; }
 .wing-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
 .wing-pick .chip { justify-content: center; }
+
+/* Schwebende Seitenleiste (iPad): verschiebbar, nur so hoch wie nötig, einklappbar */
+@media (max-width: 1400px) and (min-width: 901px) {
+  .panel.floating { bottom: auto; max-height: calc(100% - 16px); padding-top: 0; width: 280px; }
+  .panel-grip { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: center; height: 26px; margin: 0 -18px 6px;
+    background: var(--surface); cursor: grab; touch-action: none; border-radius: var(--radius) var(--radius) 0 0; }
+  .panel-grip:active { cursor: grabbing; }
+  .grip-bar { width: 44px; height: 5px; border-radius: 3px; background: #C9D3C4; }
+  .panel-mini { position: absolute; left: 10px; top: 3px; width: 26px; height: 22px; border: 0; border-radius: 8px; background: var(--surface2); color: var(--muted); display: flex; align-items: center; justify-content: center; }
+  .panel.floating .panel-close { top: 26px; width: 30px; height: 30px; }
+  .panel.floating.collapsed > :not(.panel-grip):not(.panel-close):not(.tabs) { display: none; }
+  .panel.floating.collapsed .tabs { margin-bottom: 4px; }
+  .panel.floating.collapsed { padding-bottom: 10px; }
+}

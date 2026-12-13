@@ -9,7 +9,8 @@ import type { PointerEvent } from 'react'
 import { darker, lighter, textOn, type BoardObject, type Pt } from '../model'
 import { DiscPattern, Jersey } from './Jersey'
 
-export type HandleKind = 'p0' | 'p1' | 'mid' | 'rotate'
+// c01 = Ecke (p0.x, p1.y), c10 = Ecke (p1.x, p0.y) – die beiden anderen Ecken einer Zone
+export type HandleKind = 'p0' | 'p1' | 'mid' | 'rotate' | 'c01' | 'c10'
 
 interface ItemProps {
   obj: BoardObject
@@ -602,6 +603,8 @@ function ZoneItem({ obj, hu, selected, showHandles, onPointerDown, onHandleDown 
         <>
           <Handle at={p0} hu={hu} onDown={(e) => onHandleDown(e, obj, 'p0')} />
           <Handle at={p1} hu={hu} onDown={(e) => onHandleDown(e, obj, 'p1')} />
+          <Handle at={{ x: p0.x, y: p1.y }} hu={hu} onDown={(e) => onHandleDown(e, obj, 'c01')} />
+          <Handle at={{ x: p1.x, y: p0.y }} hu={hu} onDown={(e) => onHandleDown(e, obj, 'c10')} />
         </>
       )}
     </g>

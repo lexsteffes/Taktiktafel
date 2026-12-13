@@ -168,18 +168,59 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const autoOpened = useRef(false)
   // iPad hochkant: Feld oben ausrichten, damit die Einstellungen unten nichts verdecken
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 900px)').matches)
+  // iPad / kleiner Laptop: die Seitenleiste schwebt über dem Feld und lässt sich verschieben
+  const FLOAT_MQ = '(max-width: 1400px) and (min-width: 901px)'
+  const [floating, setFloating] = useState(() => window.matchMedia(FLOAT_MQ).matches)
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 900px)')
-    const on = () => setNarrow(mq.matches)
-    mq.addEventListener('change', on)
-    return () => mq.removeEventListener('change', on)
+    const mq = window.matchMedia('(max-width: 900px)'), fq = window.matchMedia(FLOAT_MQ)
+    const on = () => { setNarrow(mq.matches); setFloating(fq.matches) }
+    mq.addEventListener('change', on); fq.addEventListener('change', on)
+    return () => { mq.removeEventListener('change', on); fq.removeEventListener('change', on) }
   }, [])
-  const floating = () => window.matchMedia('(max-width: 1400px)').matches
+  // Position der schwebenden Seitenleiste (Abstand links/oben im Arbeitsbereich), null = rechts oben
+  const [panelPos, setPanelPos] = useState<{ x: number; y: number } | null>(() => {
+    try { return JSON.parse(localStorage.getItem('taktiktafel.panelpos') || 'null') } catch { return null }
+  })
+  const [panelMin, setPanelMin] = useState(false)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLElement>(null)
+  const panelDrag = useRef<null | { dx: number; dy: number; moved: boolean }>(null)
+  const clampPanel = (x: number, y: number) => {
+    const b = bodyRef.current?.getBoundingClientRect(), p = panelRef.current?.getBoundingClientRect()
+    if (!b || !p) return { x, y }
+    return { x: Math.min(Math.max(8, x), b.width - p.width - 8), y: Math.min(Math.max(8, y), Math.max(8, b.height - 60)) }
+  }
+  const grip = {
+    onPointerDown: (e: RPointerEvent<HTMLDivElement>) => {
+      const p = panelRef.current?.getBoundingClientRect(), b = bodyRef.current?.getBoundingClientRect()
+      if (!p || !b) return
+      e.currentTarget.setPointerCapture(e.pointerId)
+      panelDrag.current = { dx: e.clientX - p.left + b.left, dy: e.clientY - p.top + b.top, moved: false }
+    },
+    onPointerMove: (e: RPointerEvent<HTMLDivElement>) => {
+      const d = panelDrag.current
+      if (!d) return
+      d.moved = true
+      setPanelPos(clampPanel(e.clientX - d.dx, e.clientY - d.dy))
+    },
+    onPointerUp: () => {
+      const d = panelDrag.current
+      panelDrag.current = null
+      if (d?.moved) setPanelPos((pos) => { try { localStorage.setItem('taktiktafel.panelpos', JSON.stringify(pos)) } catch { /* egal */ } return pos })
+    },
+  }
+  // beim Drehen des iPads o. ä. wieder in den sichtbaren Bereich holen
+  useEffect(() => {
+    if (!floating || !panelPos || !panelOpen) return
+    const c = clampPanel(panelPos.x, panelPos.y)
+    if (c.x !== panelPos.x || c.y !== panelPos.y) setPanelPos(c)
+  })
+  const overlayPanel = () => window.matchMedia('(max-width: 1400px)').matches
   useEffect(() => {
     if (selKey && tool === 'select') {
       if (!panelOpen) autoOpened.current = true
       setPanelOpen(true); setTab('selection')
-    } else if (!selKey && autoOpened.current && floating()) {
+    } else if (!selKey && autoOpened.current && overlayPanel()) {
       autoOpened.current = false
       setPanelOpen(false)
     }
@@ -417,6 +458,9 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
         return { ...o, rotation: Math.round(deg / 5) * 5 }
       }
       const pts = [...o.points!]
+      // Zonen: die beiden anderen Ecken ziehen
+      if (g.handle === 'c01') return { ...o, points: [{ x: p.x, y: pts[0].y }, { x: pts[1].x, y: p.y }, ...pts.slice(2)] }
+      if (g.handle === 'c10') return { ...o, points: [{ x: pts[0].x, y: p.y }, { x: p.x, y: pts[1].y }, ...pts.slice(2)] }
       if (g.handle === 'p0') pts[0] = o.kind === 'line' ? snapEnd(pts[1], p, e) : p
       if (g.handle === 'p1') pts[1] = o.kind === 'line' ? snapEnd(pts[0], p, e) : p
       if (g.handle === 'mid') {
@@ -774,7 +818,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
           </div>
         </div>
       )}
-      <div className="body">
+      <div className="body" ref={bodyRef}>
         {/* ---------- Werkzeuge ---------- */}
         <nav className="rail">
           <RailBtn on={tool === 'select'} label={T('tool.select')} onClick={() => chooseTool('select')}>
@@ -947,7 +991,17 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
         </main>
 
         {/* ---------- Einstellungen ---------- */}
-        {panelOpen && <aside className="panel">
+        {panelOpen && <aside ref={panelRef} className={'panel' + (floating ? ' floating' : '') + (floating && panelMin ? ' collapsed' : '')}
+          style={floating && panelPos ? { left: panelPos.x, top: panelPos.y, right: 'auto', maxHeight: `calc(100% - ${panelPos.y + 8}px)` } : undefined}>
+          {floating && (
+            <div className="panel-grip" {...grip} title={T('panel.move')}>
+              <span className="grip-bar" />
+              <button className="panel-mini" onPointerDown={(e) => e.stopPropagation()} onClick={() => setPanelMin((v) => !v)}
+                aria-label={panelMin ? T('panel.expand') : T('panel.collapse')} title={panelMin ? T('panel.expand') : T('panel.collapse')}>
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">{panelMin ? <path d="M3 5l4 4 4-4" /> : <path d="M3 9l4-4 4 4" />}</svg>
+              </button>
+            </div>
+          )}
           <button className="panel-close" aria-label="Schließen" onClick={() => { autoOpened.current = false; setPanelOpen(false) }}>
             <svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 3l8 8M11 3l-8 8" /></svg>
           </button>
