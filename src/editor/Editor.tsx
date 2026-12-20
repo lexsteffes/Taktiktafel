@@ -149,6 +149,8 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const gesture = useRef<Gesture | null>(null)
   const sliderBefore = useRef<BoardDoc | null>(null)
   const counterRef = useRef(0)
+  const uRef = useRef(1)
+  const kkRef = useRef(1)
 
   const T = (k: TextKey, v?: Record<string, string | number>) => t(k, lang, v)
 
@@ -362,6 +364,18 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       return
     }
     if (tool !== 'select') {
+      // Knapp neben einen Spielstein getippt? Dann ist der gemeint – nicht ein neues Objekt.
+      const near = objsOf(latest.current).filter((o) => o.kind !== 'line' && o.kind !== 'zone' && !o.hidden && !['goal', 'minigoal', 'ladder'].includes(o.kind))
+        .map((o) => ({ o, d: Math.hypot(o.x - p.x, o.y - p.y) / (1.3 * kkRef.current * o.size) }))
+        .filter((x) => x.d < 1.35).sort((a, b) => a.d - b.d)[0]
+      if (near) {
+        setTool('select'); setSelected([near.o.id])
+        if (!panelOpen) autoOpened.current = true
+        setPanelOpen(true); setTab('selection')
+        capture(e)
+        gesture.current = { type: 'move', start: p, before: latest.current, ids: [near.o.id], moved: false }
+        return
+      }
       const kind = tool === 'teamA' || tool === 'teamB' || tool === 'keeper' ? 'player' : tool
       const obj = { ...makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1, colorOf(tool)), rotation: lastRot[tool] ?? 0 }
       commit(replaceObjects([...objsOf(latest.current), obj]))
@@ -376,9 +390,13 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
 
   const onObjectDown = (e: RPointerEvent, obj: BoardObject) => {
     if (tool.includes(':')) return // beim Zeichnen darf man auch über Spielerinnen ziehen
-    // Mit einem Setz-Werkzeug (Spielerin, Ball, Material …) sind Zonen und Linien "durchlässig":
-    // der Tipp geht an das Spielfeld weiter und setzt das neue Objekt, statt die Zone zu greifen.
-    if (tool !== 'select' && (obj.kind === 'zone' || obj.kind === 'line')) return
+    if (tool !== 'select') {
+      // Mit einem Setz-Werkzeug ist das Innere einer Zone "durchlässig" (Spielerin in die Zone setzen);
+      // der Rand einer Zone greift aber die Zone.
+      if (obj.kind === 'zone' && !nearZoneEdge(obj, toPitch(e), uRef.current * 1.2)) return
+      // Ein bestehendes Objekt angetippt: bearbeiten statt Neues setzen -> zurück zur Auswahl
+      setTool('select')
+    }
     e.stopPropagation()
     setFlyout(null)
     if (!panelOpen) autoOpened.current = true
@@ -802,6 +820,12 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
         <main className="stage" ref={stageRef}>
           {measure && <div className="measure" style={{ left: measure.x + 18, top: measure.y - 44 }}>{measure.text}</div>}
           {toast && <div className="toast">{toast}</div>}
+          {tool !== 'select' && !areaEdit && !cropEdit && !playing && (
+            <div className="tool-pill">
+              <span>{T(tool.includes(':') ? 'tool.drawActive' : 'tool.placeActive')}</span>
+              <button onClick={() => setTool('select')}>{T('tool.done')}</button>
+            </div>
+          )}
           <div className="pitch-frame">
             <Pitch
               {...(areaEdit ? fullSpec(doc) : { view: doc.view, orientation: doc.orientation, direction: doc.direction, zoom: doc.zoom, pan: doc.pan, area: doc.area })}
@@ -813,7 +837,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
             >
               {({ u, counter, ts }) => {
                 const kk = k * ts
-                counterRef.current = counter
+                counterRef.current = counter; uRef.current = u; kkRef.current = kk
                 return (
                   <>
                     {ghosts.map((g) => {
@@ -1347,6 +1371,28 @@ function LineIcon({ style }: { style: LineStyle }) {
       {style !== 'line' && <path d="M20 7 l7 5 -7 5z" fill="currentColor" stroke="none" />}
     </svg>
   )
+}
+
+// Liegt der Punkt nahe am Rand einer Zone? (dann ist die Zone gemeint, nicht ihr Inneres)
+function nearZoneEdge(z: BoardObject, p: Pt, tol: number) {
+  const pts = z.points ?? []
+  if (pts.length < 2) return false
+  if ((z.zoneShape ?? 'rect') === 'free') {
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length]
+      const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy || 1
+      const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L))
+      if (Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y) < tol) return true
+    }
+    return false
+  }
+  const x0 = Math.min(pts[0].x, pts[1].x), x1 = Math.max(pts[0].x, pts[1].x), y0 = Math.min(pts[0].y, pts[1].y), y1 = Math.max(pts[0].y, pts[1].y)
+  if (z.zoneShape === 'ellipse') {
+    const rx = (x1 - x0) / 2, ry = (y1 - y0) / 2, cx = x0 + rx, cy = y0 + ry
+    const r = Math.hypot((p.x - cx) / (rx || 1), (p.y - cy) / (ry || 1))
+    return Math.abs(r - 1) * Math.min(rx, ry) < tol
+  }
+  return Math.min(Math.abs(p.x - x0), Math.abs(p.x - x1), Math.abs(p.y - y0), Math.abs(p.y - y1)) < tol
 }
 
 function ZoneIcon({ shape }: { shape: ZoneShape }) {
