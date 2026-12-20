@@ -74,6 +74,10 @@ export default function App() {
 
   const logout = async () => {
     await syncNow()
+    // Nie Daten löschen, die noch nicht in der Cloud sind
+    const tables = [db.folders, db.boards, db.players, db.playbooks, db.roles, db.teams, db.tdocs, db.timages]
+    const open = (await Promise.all(tables.map((t) => t.where('dirty').equals(1).count()))).reduce((a, b) => a + b, 0)
+    if (open > 0 && !window.confirm(t('lib.logoutUnsynced', lang, { n: open }))) return
     if (userId) resetSyncMarks(userId)
     await clearLocal()
     await supabase.auth.signOut()

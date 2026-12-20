@@ -154,6 +154,7 @@ const texts = {
   'lib.confirmDeleteFolder': { de: 'Ordner „{name}“ löschen? Die Grafiken darin bleiben erhalten (unter „Ohne Ordner“).', fr: 'Supprimer le dossier « {name} » ? Les schémas restent (sous « Sans dossier »).', en: 'Delete folder “{name}”? Its graphics are kept (under “No folder”).' },
   'lib.folderName': { de: 'Name des Ordners', fr: 'Nom du dossier', en: 'Folder name' },
   'lib.newName': { de: 'Neuer Name', fr: 'Nouveau nom', en: 'New name' },
+  'lib.logoutUnsynced': { de: 'Achtung: {n} Änderungen sind noch nicht in der Cloud gespeichert (Abgleich gestört oder offline). Beim Abmelden gehen sie auf diesem Gerät verloren. Trotzdem abmelden?', fr: 'Attention : {n} modifications ne sont pas encore enregistrées dans le cloud. En vous déconnectant, elles seront perdues sur cet appareil. Se déconnecter quand même ?', en: 'Warning: {n} changes are not saved to the cloud yet. Signing out will lose them on this device. Sign out anyway?' },
   'lib.logout': { de: 'Abmelden', fr: 'Se déconnecter', en: 'Sign out' },
   'lib.install': { de: 'Als App installieren', fr: 'Installer l’app', en: 'Install app' },
   'sync.idle': { de: 'Gespeichert', fr: 'Enregistré', en: 'Saved' },
