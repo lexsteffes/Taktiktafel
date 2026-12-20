@@ -119,6 +119,16 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     objsOf(latest.current).filter((o) => selected.includes(o.id)).forEach((o) => { next[o.src ?? o.kind] = c })
     setLastColor(next)
   }
+  // Zuletzt gewählte Form und Trikotmuster je Werkzeug (Team A als Dreieck bleibt Dreieck)
+  const [lastLook, setLastLook] = useState<Record<string, Partial<BoardObject>>>(() => {
+    try { return JSON.parse(localStorage.getItem('taktiktafel.form') || '{}') } catch { return {} }
+  })
+  useEffect(() => { try { localStorage.setItem('taktiktafel.form', JSON.stringify(lastLook)) } catch { /* egal */ } }, [lastLook])
+  const rememberLook = (patch: (o: BoardObject) => Partial<BoardObject>) => {
+    const next = { ...lastLook }
+    objsOf(latest.current).filter((o) => selected.includes(o.id) && o.kind === 'player').forEach((o) => { const k = o.src ?? o.kind; next[k] = { ...next[k], ...patch(o) } })
+    setLastLook(next)
+  }
   // Zuletzt eingestellte Drehung je Werkzeug (z. B. Dummys stehen gleich wie der letzte)
   const [lastRot, setLastRot] = useState<Record<string, number>>(() => {
     try { return JSON.parse(localStorage.getItem('taktiktafel.drehung') || '{}') } catch { return {} }
@@ -143,7 +153,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const photoInput = useRef<HTMLInputElement>(null)
   const textInput = useRef<HTMLTextAreaElement>(null)
   type Gesture =
-    | { type: 'move'; start: Pt; before: BoardDoc; ids: string[]; moved: boolean }
+    | { type: 'move'; start: Pt; before: BoardDoc; ids: string[]; moved: boolean; tap?: string }
     | { type: 'draw'; before: BoardDoc; id: string }
     | { type: 'handle'; before: BoardDoc; id: string; handle: HandleKind; counter: number }
   const gesture = useRef<Gesture | null>(null)
@@ -377,7 +387,9 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
         return
       }
       const kind = tool === 'teamA' || tool === 'teamB' || tool === 'keeper' ? 'player' : tool
-      const obj = { ...makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1, colorOf(tool)), rotation: lastRot[tool] ?? 0 }
+      const made = makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1, colorOf(tool))
+      const look = made.kind === 'player' ? lastLook[tool] ?? {} : {}
+      const obj = { ...made, ...look, rotation: lastRot[tool] ?? 0 }
       commit(replaceObjects([...objsOf(latest.current), obj]))
       setSelected([obj.id])
       if (obj.kind === 'text') { setTool('select'); setTimeout(() => textInput.current?.select(), 50) }
@@ -411,7 +423,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       setSelected(ids)
     }
     capture(e)
-    gesture.current = { type: 'move', start: toPitch(e), before: latest.current, ids, moved: false }
+    gesture.current = { type: 'move', start: toPitch(e), before: latest.current, ids, moved: false, tap: multi || e.shiftKey ? undefined : obj.id }
   }
 
   const onHandleDown = (e: RPointerEvent, obj: BoardObject, handle: HandleKind) => {
@@ -486,6 +498,8 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     const g = gesture.current
     gesture.current = null
     if (g?.type === 'move' && g.moved) commit(latest.current, g.before)
+    // Nur angetippt (nicht verschoben) in einer Gruppe: dann ist genau dieses Objekt gemeint
+    if (g?.type === 'move' && !g.moved && g.tap && g.ids.length > 1) setSelected([g.tap])
     if (g?.type === 'handle') { commit(latest.current, g.before); if (g.handle === 'rotate') rememberRotation([g.id]) }
     if (g?.type === 'draw') {
       const o = objsOf(latest.current).find((x) => x.id === g.id)
@@ -759,7 +773,9 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
           </RailBtn>
           {(['teamA', 'teamB', 'keeper'] as const).map((key) => (
             <RailBtn key={key} on={tool === key} label={T(`tool.${key}`)} onClick={() => chooseTool(key)}>
-              <span className="dot" style={{ background: colorOf(key) }} />
+              {lastLook[key]?.shape && lastLook[key]?.shape !== 'circle'
+                ? <svg width="22" height="22" viewBox="-2 -2.4 4 4.4"><BoardItem obj={{ id: 'rail-' + key, kind: 'player', x: 0, y: 0, size: 0.85, rotation: 0, color: colorOf(key), number: '', ...lastLook[key] }} k={1} hu={1} counter={0} selected={false} showHandles={false} onPointerDown={() => {}} /></svg>
+                : <span className="dot" style={{ background: colorOf(key) }} />}
             </RailBtn>
           ))}
           <RailBtn on={tool === 'ball'} label={T('tool.ball')} onClick={() => chooseTool('ball')}><Preview kind="ball" /></RailBtn>
@@ -1016,7 +1032,11 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                         <div className="segmented five">
                           {SHAPES.map((s) => (
                             <button key={s} className={players.every((p) => (p.shape ?? 'circle') === s) ? 'on' : ''}
-                              onClick={() => (s === 'photo' && !players.every((p) => p.photo) ? photoInput.current?.click() : update((o) => (o.kind === 'player' ? { ...o, shape: s } : o)))}>
+                              onClick={() => {
+                                if (s === 'photo' && !players.every((p) => p.photo)) { photoInput.current?.click(); return }
+                                update((o) => (o.kind === 'player' ? { ...o, shape: s } : o))
+                                if (s !== 'photo') rememberLook(() => ({ shape: s }))
+                              }}>
                               <ShapeIcon shape={s} />
                               <span>{T(`shape.${s}`)}</span>
                             </button>
@@ -1033,7 +1053,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                         <div className="kit-patterns">
                           {KIT_PATTERNS.map((pt) => (
                             <button key={pt} title={T(`kit.p.${pt}`)} className={'kit-pat' + (players.every((p) => (p.pattern ?? 'plain') === pt) ? ' on' : '')}
-                              onClick={() => update((o) => (o.kind === 'player' ? { ...o, pattern: pt, color2: o.color2 ?? o.numColor ?? textOn(o.color) } : o))}>
+                              onClick={() => { update((o) => (o.kind === 'player' ? { ...o, pattern: pt, color2: o.color2 ?? o.numColor ?? textOn(o.color) } : o)); rememberLook((o) => ({ pattern: pt, color2: o.color2 ?? o.numColor ?? textOn(o.color) })) }}>
                               <svg width="30" height="30" viewBox="-1.75 -1.6 3.5 3.2" aria-hidden="true">
                                 <Jersey id={'ed-pat-' + pt} color={players[0].color} trim={players[0].numColor} pattern={pt} color2={players[0].color2 ?? players[0].numColor ?? textOn(players[0].color)} shadow={false} />
                               </svg>
@@ -1045,7 +1065,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                             <span className="field-label">{T('kit.shirt2')}</span>
                             {COLORS.map((c) => (
                               <button key={c} aria-label={c} className={'mini' + (players.every((p) => p.color2?.toUpperCase() === c.toUpperCase()) ? ' on' : '')} style={{ background: c }}
-                                onClick={() => update((o) => (o.kind === 'player' ? { ...o, color2: c } : o))} />
+                                onClick={() => { update((o) => (o.kind === 'player' ? { ...o, color2: c } : o)); rememberLook(() => ({ color2: c })) }} />
                             ))}
                           </div>
                         )}
