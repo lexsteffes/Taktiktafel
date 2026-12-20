@@ -105,7 +105,7 @@ function RosterTab({ T, players, team }: { T: TT; players: PlayerRow[]; team: Te
   const photoFor = useRef<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const add = async () => {
-    await savePlayer({ team_id: team.id, name: '', number: null, sort: Date.now() }); changed()
+    await savePlayer({ team_id: team.id, name: '', number: null, sort: players.reduce((m, p) => Math.max(m, p.sort ?? 0), 0) + 1 }); changed()
     setTimeout(() => (document.querySelector('.roster-row:last-child .num-in') as HTMLInputElement | null)?.focus(), 80)
   }
   // nur die geänderten Felder speichern (nie eine veraltete Kopie der ganzen Zeile)

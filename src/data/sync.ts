@@ -53,6 +53,7 @@ async function syncOnce() {
     await push('teams', await db.teams.where('dirty').equals(1).toArray(), (r: TeamRow) => ({
       id: r.id, name: r.name, short_name: r.short_name, kits: r.kits, updated_at: r.updated_at, deleted: r.deleted,
     }))
+    await fixPlayerSort()
     const playerRows = await db.players.where('dirty').equals(1).toArray()
     const playerOut = (withArchive: boolean) => (r: PlayerRow) => ({
       id: r.id, team_id: r.team_id, name: r.name, number: r.number, position: r.position, photo: r.photo, sort: r.sort, updated_at: r.updated_at, deleted: r.deleted,
@@ -100,6 +101,18 @@ async function syncOnce() {
     lastError = [e.message, e.code, e.details, e.hint].filter(Boolean).join(' | ') || String(err)
     setState(navigator.onLine ? 'error' : 'offline')
   }
+}
+
+// Früher bekamen neue Spielerinnen die Uhrzeit als Reihenfolge – zu gross für die Datenbank.
+// Solche Werte hinten anhängen, Reihenfolge bleibt gleich.
+const MAX_INT = 2147483647
+async function fixPlayerSort() {
+  const all = await db.players.toArray()
+  const bad = all.filter((p) => (p.sort ?? 0) > MAX_INT).sort((a, b) => a.sort - b.sort)
+  if (!bad.length) return
+  let next = all.filter((p) => (p.sort ?? 0) <= MAX_INT).reduce((m, p) => Math.max(m, p.sort ?? 0), 0)
+  const now = new Date().toISOString()
+  for (const p of bad) await db.players.update(p.id, { sort: ++next, dirty: 1, updated_at: now })
 }
 
 // ---------- Trainingsplaner ----------
