@@ -154,6 +154,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const textInput = useRef<HTMLTextAreaElement>(null)
   type Gesture =
     | { type: 'move'; start: Pt; before: BoardDoc; ids: string[]; moved: boolean; tap?: string }
+    | { type: 'marquee' }
     | { type: 'draw'; before: BoardDoc; id: string }
     | { type: 'handle'; before: BoardDoc; id: string; handle: HandleKind; counter: number }
   const gesture = useRef<Gesture | null>(null)
@@ -397,6 +398,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     }
     if (!e.shiftKey && !multi) setSelected([])
     capture(e)
+    gesture.current = { type: 'marquee' }
     setMarquee({ x0: p.x, y0: p.y, x1: p.x, y1: p.y })
   }
 
@@ -435,8 +437,10 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const onMove = (e: RPointerEvent<SVGSVGElement>) => {
     const g = gesture.current
     const p = toPitch(e)
-    if (!g) {
-      if (marquee) setMarquee({ ...marquee, x1: p.x, y1: p.y })
+    if (!g) return
+    // Auswahlrahmen nur, solange Finger/Maustaste unten ist
+    if (g.type === 'marquee') {
+      setMarquee((m) => (m ? { ...m, x1: p.x, y1: p.y } : m))
       return
     }
     if (g.type === 'move') {
@@ -509,7 +513,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       if (tooSmall) { preview(g.before); setSelected([]) }
       else commit(latest.current, g.before)
     }
-    if (marquee) {
+    if (g?.type === 'marquee' && marquee) {
       const [xa, xb] = [Math.min(marquee.x0, marquee.x1), Math.max(marquee.x0, marquee.x1)]
       const [ya, yb] = [Math.min(marquee.y0, marquee.y1), Math.max(marquee.y0, marquee.y1)]
       if (xb - xa > 0.5 || yb - ya > 0.5) {
@@ -518,8 +522,8 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
           .map((o) => o.id)
         setSelected((s) => [...new Set([...s, ...inside])])
       }
-      setMarquee(null)
     }
+    setMarquee(null)
   }
 
   // ---------- Animation ----------
@@ -849,7 +853,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
               groupRef={groupRef}
               overlay={(box, u) => (areaEdit ? <CropLayer box={box} u={u} crop={areaEdit} editing /> : cropEdit ? <CropLayer box={box} u={u} crop={cropEdit} editing />
                 : doc.crop && !playing ? <CropLayer box={box} u={u} crop={doc.crop} editing={false} /> : null)}
-              svgProps={{ preserveAspectRatio: narrow ? 'xMidYMin meet' : 'xMidYMid meet', ...(areaEdit ? areaEvents : cropEdit ? cropEvents : playing ? { onPointerDown: () => setPlaying(false) } : { onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }) }}
+              svgProps={{ preserveAspectRatio: narrow ? 'xMidYMin meet' : 'xMidYMid meet', ...(areaEdit ? areaEvents : cropEdit ? cropEvents : playing ? { onPointerDown: () => setPlaying(false) } : { onPointerDown: onBackgroundDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp, onLostPointerCapture: onUp }) }}
             >
               {({ u, counter, ts }) => {
                 const kk = k * ts
