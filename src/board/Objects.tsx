@@ -90,7 +90,7 @@ function Shape({ obj, textTurn }: { obj: BoardObject; textTurn: number }) {
   const c = obj.color
   switch (obj.kind) {
     case 'player': return <Player obj={obj} textTurn={textTurn} />
-    case 'ball': return <Ball />
+    case 'ball': return <Ball id={obj.id} />
     case 'cone': // Markierungshaube, leicht von schräg oben gesehen (wie auf dem Platz)
       return <DomeCone id={obj.id} c={c} />
     case 'disc': // flacher Markierungsteller
@@ -252,25 +252,66 @@ function TextBox({ obj }: { obj: BoardObject }) {
 }
 
 
-function Ball() {
-  const pt = (r: number, deg: number) => {
+// Fussball von oben: Kugel mit Schattierung, Fünfecken und Nähten
+function Ball({ id }: { id: string }) {
+  const g = `ball-${id}`
+  const P = (r: number, deg: number, cx = 0, cy = 0) => {
     const a = (deg * Math.PI) / 180
-    return [r * Math.cos(a), r * Math.sin(a)]
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)]
   }
   const poly = (pts: number[][]) => pts.map((p) => p.map((v) => v.toFixed(3)).join(',')).join(' ')
-  const angles = [-90, -18, 54, 126, 198]
+  const R = 0.6
+  const center = [0, 1, 2, 3, 4].map((i) => P(0.19, -90 + i * 72))
+  // äussere Fünfecke, jeweils mit einer Spitze zur Mitte
+  const outer = [0, 1, 2, 3, 4].map((i) => {
+    const dir = -90 + 36 + i * 72
+    const [cx, cy] = P(0.5, dir)
+    return [0, 1, 2, 3, 4].map((j) => P(0.17, dir + 180 + j * 72, cx, cy))
+  })
+  const seam = '#7D858F'
   return (
     <g>
-      <circle cy={0.1} r={0.62} fill="#000" opacity={0.22} />
-      <circle r={0.6} fill="#fff" stroke="#15181C" strokeWidth={0.06} />
-      {[-54, 18, 90, 162, 234].map((a) => (
-        <polygon key={a} points={poly([pt(0.42, a - 16), pt(0.42, a + 16), pt(0.59, a + 22), pt(0.59, a - 22)])} fill="#15181C" />
-      ))}
-      <polygon points={poly(angles.map((a) => pt(0.22, a)))} fill="#15181C" />
-      {angles.map((a) => {
-        const [x1, y1] = pt(0.22, a), [x2, y2] = pt(0.42, a)
-        return <line key={a} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#15181C" strokeWidth={0.04} />
-      })}
+      <defs>
+        <radialGradient id={g} cx="0.36" cy="0.32" r="0.75">
+          <stop offset="0" stopColor="#FFFFFF" />
+          <stop offset="0.6" stopColor="#F1F3F5" />
+          <stop offset="1" stopColor="#B9C0C8" />
+        </radialGradient>
+        <clipPath id={g + '-c'}><circle r={R} /></clipPath>
+      </defs>
+      <ellipse cx={0.1} cy={0.16} rx={R * 1.02} ry={R * 0.95} fill="#000" opacity={0.25} />
+      <circle r={R} fill={`url(#${g})`} />
+      <g clipPath={`url(#${g + '-c'})`}>
+        {/* Nähte: Mitte -> äussere Fünfecke und zwischen ihnen */}
+        <g stroke={seam} strokeWidth={0.025} fill="none">
+          {center.map((c, i) => {
+            const o = outer[(i + 4) % 5][0]
+            void o
+            const dir = -90 + i * 72
+            const [x2, y2] = P(0.36, dir)
+            return <line key={'s' + i} x1={c[0]} y1={c[1]} x2={x2} y2={y2} />
+          })}
+          {outer.map((pts, i) => {
+            const dir = -90 + 36 + i * 72
+            const [x2, y2] = P(0.75, dir + 36)
+            const [x3, y3] = P(0.75, dir - 36)
+            return <g key={'o' + i}><line x1={pts[2][0]} y1={pts[2][1]} x2={x2} y2={y2} /><line x1={pts[3][0]} y1={pts[3][1]} x2={x3} y2={y3} /></g>
+          })}
+          {[0, 1, 2, 3, 4].map((i) => {
+            const dir = -90 + i * 72
+            const [x1, y1] = P(0.36, dir)
+            return <g key={'h' + i}>
+              <line x1={x1} y1={y1} x2={outer[i][1][0]} y2={outer[i][1][1]} />
+              <line x1={x1} y1={y1} x2={outer[(i + 4) % 5][4][0]} y2={outer[(i + 4) % 5][4][1]} />
+            </g>
+          })}
+        </g>
+        <polygon points={poly(center)} fill="#1F242A" />
+        {outer.map((pts, i) => <polygon key={i} points={poly(pts)} fill="#1F242A" />)}
+      </g>
+      {/* Glanzlicht und Kante */}
+      <ellipse cx={-0.2} cy={-0.24} rx={0.17} ry={0.11} transform="rotate(-35 -0.2 -0.24)" fill="#fff" opacity={0.55} />
+      <circle r={R} fill="none" stroke="#3A4047" strokeWidth={0.045} />
     </g>
   )
 }

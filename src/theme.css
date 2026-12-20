@@ -321,3 +321,22 @@ input[type='range'], .switch input { accent-color: var(--accent); }
   .panel.floating.collapsed .tabs { margin-bottom: 4px; }
   .panel.floating.collapsed { padding-bottom: 10px; }
 }
+
+/* Auswahl-Panel: kompakter Kopf mit Aktionen */
+.sel-panel { gap: 14px; }
+.sel-head { display: flex; align-items: center; gap: 6px; }
+.sel-count { flex: 1; font-weight: 700; font-size: 15px; }
+.sel-head .icon-btn.danger { color: #C0392B; }
+.sel-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -6px; }
+.sel-quick .chip { padding: 5px 11px; font-size: 12.5px; }
+.sel-panel .swatches { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 6px; }
+.color.custom { position: relative; overflow: hidden; cursor: pointer;
+  background: conic-gradient(#f44, #fd3, #4d4, #3cf, #36f, #c4f, #f44); }
+.color.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.sel-more { border-top: 1px solid var(--border); padding-top: 10px; }
+.sel-more summary { cursor: pointer; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); list-style: none; }
+.sel-more summary::before { content: '▸ '; }
+.sel-more[open] summary::before { content: '▾ '; }
+.sel-more[open] summary { margin-bottom: 8px; }
+.sel-panel .vis-grid { margin-top: 8px; }
+.sel-panel .chip.full { margin-top: 8px; }

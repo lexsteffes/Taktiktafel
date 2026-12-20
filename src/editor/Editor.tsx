@@ -932,25 +932,31 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
           </div>
 
           {tab === 'selection' && (
-            <div className="stack">
-              <div className="row between">
-                <label className="switch">
-                  <input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} />
-                  <span>{T('label.multi')}</span>
-                </label>
-                <button className="link" onClick={() => setSelected(viewObjs.map((o) => o.id))}>{T('action.selectAll')}</button>
-              </div>
-
+            <div className="stack sel-panel">
               {sel.length === 0 ? (
                 <>
                   <p className="hint">{T('hint.nothing')}</p>
                   <p className="hint small-top">{T('hint.handles')}</p>
+                  <div className="sel-quick">
+                    <button className={'chip' + (multi ? ' on' : '')} onClick={() => setMulti(!multi)}>{T('label.multi')}</button>
+                    <button className="chip" onClick={() => setSelected(viewObjs.map((o) => o.id))}>{T('action.selectAll')}</button>
+                  </div>
                 </>
               ) : (
                 <>
-                  <div className="row between">
-                    <div className="section-title">{T('hint.count', { n: sel.length })}</div>
-                    {single && <button className="link" onClick={() => setSelected(viewObjs.filter((o) => o.kind === single.kind && o.color === single.color).map((o) => o.id))}>{T('action.selectSame')}</button>}
+                  <div className="sel-head">
+                    <span className="sel-count">{T('hint.count', { n: sel.length })}</span>
+                    <button className="icon-btn" onClick={duplicateSelected} aria-label={T('action.duplicate')} title={T('action.duplicate')}>
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5" /><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5" /></svg>
+                    </button>
+                    <button className="icon-btn danger" onClick={deleteSelected} aria-label={T('action.delete')} title={T('action.delete')}>
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.8 9.5h6.4L12 4" /></svg>
+                    </button>
+                  </div>
+                  <div className="sel-quick">
+                    <button className={'chip' + (multi ? ' on' : '')} onClick={() => setMulti(!multi)}>{T('label.multi')}</button>
+                    {single && <button className="chip" onClick={() => setSelected(viewObjs.filter((o) => o.kind === single.kind && o.color === single.color).map((o) => o.id))}>{T('action.selectSameShort')}</button>}
+                    <button className="chip" onClick={() => setSelected(viewObjs.map((o) => o.id))}>{T('action.selectAllShort')}</button>
                   </div>
 
                   <Field label={T('label.color')}>
@@ -958,12 +964,27 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                       {COLORS.map((c) => (
                         <button key={c} className={'color' + (sel.every((o) => o.color === c) ? ' on' : '')} style={{ background: c }} aria-label={c} onClick={() => setColor(c)} />
                       ))}
+                      <label className={'color custom' + (sel.every((o) => o.color === sel[0].color) && !COLORS.includes(sel[0].color) ? ' on' : '')} title={T('label.customColor')}>
+                        <input type="color" value={sel[0].color.startsWith('#') ? sel[0].color : '#ffffff'} onChange={(e) => setColor(e.target.value, true)} onBlur={slider.end} />
+                      </label>
                     </div>
-                    <label className="custom-color">
-                      <input type="color" value={sel[0].color.startsWith('#') ? sel[0].color : '#ffffff'} onChange={(e) => setColor(e.target.value, true)} onBlur={slider.end} />
-                      <span>{T('label.customColor')}</span>
-                    </label>
                   </Field>
+
+                  {(tokens.length > 0 || lines.length > 0) && (
+                    <Field label={lines.length && !tokens.length ? T('label.size') : T('size.selection')}>
+                      <Stepper value={sel.find((o) => o.kind !== 'zone')?.size ?? 1} min={0.1} max={3} step={0.05} factor={100} unit="%"
+                        onStart={slider.start} onEnd={() => { slider.end(); rememberSizes() }}
+                        onLive={(v) => slider.live((o) => (o.kind === 'zone' ? o : { ...o, size: v }))} />
+                    </Field>
+                  )}
+
+                  {rotatables.length > 0 && (
+                    <Field label={T('label.rotation')}>
+                      <Stepper value={((rotatables[0].rotation % 360) + 360) % 360} min={0} max={359} step={5} factor={1} unit="°"
+                        onStart={slider.start} onEnd={() => { slider.end(); rememberRotation() }}
+                        onLive={(v) => slider.live((o) => (isRotatable(o) ? { ...o, rotation: v } : o))} />
+                    </Field>
+                  )}
 
                   {players.length > 0 && (
                     <>
@@ -983,7 +1004,8 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                         )}
                       </Field>
 
-                      <Field label={T('kit.pattern')}>
+                      <details className="sel-more">
+                        <summary>{T('kit.pattern')}</summary>
                         <div className="kit-patterns">
                           {KIT_PATTERNS.map((pt) => (
                             <button key={pt} title={T(`kit.p.${pt}`)} className={'kit-pat' + (players.every((p) => (p.pattern ?? 'plain') === pt) ? ' on' : '')}
@@ -1003,7 +1025,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                             ))}
                           </div>
                         )}
-                      </Field>
+                      </details>
 
                       <label className="switch">
                         <input type="checkbox" checked={players.every((p) => !!p.number)} onChange={(e) => toggleNumbers(e.target.checked)} />
@@ -1132,11 +1154,11 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                       <Field label={T('label.border')}>
                         <div className="segmented three">
                           {(['solid', 'dashed', 'none'] as const).map((b) => (
-                            <button key={b} className={zones.every((z) => (z.border ?? 'dashed') === b) ? 'on' : ''} onClick={() => update((o) => (o.kind === 'zone' ? { ...o, border: b } : o))}>{T(`border.${b}`)}</button>
+                            <button key={b} className={zones.every((z) => (z.border ?? 'solid') === b) ? 'on' : ''} onClick={() => update((o) => (o.kind === 'zone' ? { ...o, border: b } : o))}>{T(`border.${b}`)}</button>
                           ))}
                         </div>
                       </Field>
-                      {zones.some((z) => (z.border ?? 'dashed') !== 'none') && (
+                      {zones.some((z) => (z.border ?? 'solid') !== 'none') && (
                         <Field label={T('label.lineWidth')}>
                           <Stepper value={zones[0].strokeW ?? 1} min={0.3} max={4} step={0.05} factor={100} unit="%" {...stepperEvents}
                             onLive={(v) => slider.live((o) => (o.kind === 'zone' ? { ...o, strokeW: v } : o))} onEnd={() => { slider.end(); rememberSizes() }} />
@@ -1154,42 +1176,22 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
                     </>
                   )}
 
-                  {(tokens.length > 0 || lines.length > 0) && (
-                    <Field label={lines.length && !tokens.length ? T('label.size') : T('size.selection')}>
-                      <Stepper value={sel.find((o) => o.kind !== 'zone')?.size ?? 1} min={0.1} max={3} step={0.05} factor={100} unit="%"
-                        onStart={slider.start} onEnd={() => { slider.end(); rememberSizes() }}
-                        onLive={(v) => slider.live((o) => (o.kind === 'zone' ? o : { ...o, size: v }))} />
+                  {isAnim && (
+                    <Field label={T('anim.group', { n: step + 1 })}>
+                      <label className="switch">
+                        <input type="checkbox" checked={sel.every((o) => !o.hidden)} onChange={(e) => update((o) => ({ ...o, hidden: !e.target.checked }))} />
+                        <span>{T('anim.visible', { n: step + 1 })}</span>
+                      </label>
+                      <div className="vis-grid">
+                        {(['only', 'from', 'until', 'all'] as VisMode[]).map((m) => (
+                          <button key={m} className="chip" onClick={() => commit(setVisibility(latest.current, selected, stepRef.current, m))}>{T(`vis.${m}`)}</button>
+                        ))}
+                      </div>
+                      {step > 0 && sel.length === 1 && sel[0].path && (
+                        <button className="chip full" onClick={() => update((o) => ({ ...o, path: undefined }))}>{T('anim.straight')}</button>
+                      )}
                     </Field>
                   )}
-
-                  {rotatables.length > 0 && (
-                    <Field label={T('label.rotation')}>
-                      <Stepper value={((rotatables[0].rotation % 360) + 360) % 360} min={0} max={359} step={5} factor={1} unit="°"
-                        onStart={slider.start} onEnd={() => { slider.end(); rememberRotation() }}
-                        onLive={(v) => slider.live((o) => (isRotatable(o) ? { ...o, rotation: v } : o))} />
-                    </Field>
-                  )}
-
-                  {isAnim && (
-                    <label className="switch">
-                      <input type="checkbox" checked={sel.every((o) => !o.hidden)} onChange={(e) => update((o) => ({ ...o, hidden: !e.target.checked }))} />
-                      <span>{T('anim.visible', { n: step + 1 })}</span>
-                    </label>
-                  )}
-                  {isAnim && step > 0 && sel.length === 1 && sel[0].path && (
-                    <button className="chip" onClick={() => update((o) => ({ ...o, path: undefined }))}>{T('anim.straight')}</button>
-                  )}
-                  {isAnim && (
-                    <div className="vis-grid">
-                      {(['only', 'from', 'until', 'all'] as VisMode[]).map((m) => (
-                        <button key={m} className="chip" onClick={() => commit(setVisibility(latest.current, selected, stepRef.current, m))}>{T(`vis.${m}`)}</button>
-                      ))}
-                    </div>
-                  )}
-                  <div className="segmented two">
-                    <button onClick={duplicateSelected}>{T('action.duplicate')}</button>
-                    <button className="danger" onClick={deleteSelected}>{T('action.delete')}</button>
-                  </div>
                 </>
               )}
 
@@ -1349,7 +1351,7 @@ function LineIcon({ style }: { style: LineStyle }) {
 
 function ZoneIcon({ shape }: { shape: ZoneShape }) {
   return (
-    <svg width="26" height="24" viewBox="0 0 26 24" fill="rgba(255,176,32,0.35)" stroke="currentColor" strokeWidth="1.8" strokeDasharray="3 2">
+    <svg width="26" height="24" viewBox="0 0 26 24" fill="rgba(120,130,140,0.18)" stroke="currentColor" strokeWidth="1.8">
       {shape === 'rect' && <rect x="3" y="4" width="20" height="16" rx="2" />}
       {shape === 'ellipse' && <ellipse cx="13" cy="12" rx="10" ry="8" />}
       {shape === 'free' && <path d="M4 14 Q3 5 11 5 Q17 3 21 8 Q25 15 17 19 Q8 22 4 14Z" />}

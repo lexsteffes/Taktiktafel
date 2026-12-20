@@ -120,7 +120,7 @@ export const DEFAULT_COLOR: Record<string, string> = {
   teamA: '#D93A40', teamB: '#5BB8F0', keeper: '#F2C230',
   ball: '#FFFFFF', cone: '#FF8A1F', disc: '#F2C230', pole: '#F2C230', dummy: '#2F6FEB',
   ring: '#3DCB7A', hurdle: '#FF8A1F', ladder: '#F2C230', goal: '#FFFFFF', minigoal: '#FFFFFF',
-  line: '#FFFFFF', zone: '#FFB020', text: '#FFFFFF',
+  line: '#FFFFFF', zone: '#FFFFFF', text: '#FFFFFF',
 }
 
 // Objekte, die man drehen kann
@@ -148,7 +148,7 @@ export function makeDrawing(tool: DrawTool, p: Pt): BoardObject {
   if (type === 'line') {
     return { id: newId(), kind: 'line', x: p.x, y: p.y, size: 1, rotation: 0, color: DEFAULT_COLOR.line, points: [p, p], ctrl: null, lineStyle: variant as LineStyle }
   }
-  return { id: newId(), kind: 'zone', x: p.x, y: p.y, size: 1, rotation: 0, color: DEFAULT_COLOR.zone, points: [p, p], zoneShape: variant as ZoneShape, opacity: 0.25, border: 'dashed' }
+  return { id: newId(), kind: 'zone', x: p.x, y: p.y, size: 1, rotation: 0, color: DEFAULT_COLOR.zone, points: [p, p], zoneShape: variant as ZoneShape, opacity: 0.18, border: 'solid' }
 }
 
 // Ein Objekt verschieben (bei Linien/Zonen alle Punkte mit)
@@ -168,7 +168,7 @@ export function centerOf(o: BoardObject): Pt {
 }
 
 export const EMPTY_DOC: BoardDoc = {
-  view: 'half', orientation: 'landscape', direction: 'up', look: 'across', globalSize: 1, objects: [],
+  view: 'half', orientation: 'landscape', direction: 'up', look: 'across', globalSize: 0.8, objects: [],
 }
 
 // Zeichenreihenfolge: Zonen unten, dann Linien, Tore/Leitern, Spielsteine, Ball oben

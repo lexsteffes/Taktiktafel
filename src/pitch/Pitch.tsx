@@ -100,7 +100,9 @@ export type Box = { x: number; y: number; w: number; h: number }
 const HALF_W = computeFrame('half', 'landscape', 'up').box.w
 /** Größenfaktor für Spielsteine (siehe children): Zoom und eigener Bereich vergrößern sie nicht */
 export function tokenScale(view: ViewId, base: Box, box: Box) {
-  return (view === 'custom' ? base.w / HALF_W : 1) * (box.w / base.w)
+  // Kleinere Feldteile (Drittel, Strafraum, Flügel): Spielsteine etwas kleiner, damit sie nicht riesig wirken
+  const f = base.w / HALF_W
+  return (view === 'custom' ? f : Math.min(1, Math.max(0.65, f))) * (box.w / base.w)
 }
 export const MAX_ZOOM = 3
 
