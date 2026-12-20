@@ -189,11 +189,15 @@ async function pull<R extends { id: string; updated_at: string; dirty: 0 | 1 }>(
     localStorage.setItem(pullKey(user, table), since)
     if (data.length < limit) break
   }
+  localStorage.setItem(pullKey(user, table) + '.done', '1')
 }
+
+// Wurde diese Tabelle auf diesem Gerät schon einmal vollständig aus der Cloud geladen?
+export function pulledOnce(user: string, table: string) { return !!localStorage.getItem(pullKey(user, table) + '.done') }
 
 // Nach dem Abmelden vergessen, wie weit abgeglichen wurde
 export function resetSyncMarks(user: string) {
-  for (const t of ['folders', 'boards', 'players', 'playbooks', 'roles', 'teams', 'tdocs', 'timages']) localStorage.removeItem(pullKey(user, t))
+  for (const t of ['folders', 'boards', 'players', 'playbooks', 'roles', 'teams', 'tdocs', 'timages']) { localStorage.removeItem(pullKey(user, t)); localStorage.removeItem(pullKey(user, t) + '.done') }
 }
 
 // ---------- Automatisch abgleichen ----------

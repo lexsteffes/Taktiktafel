@@ -7,7 +7,8 @@ import { useMemo, useRef, useState } from 'react'
 import { useEffect } from 'react'
 import { db, savePlaybook, savePlayer, saveRole, saveTeam, type PlaybookRow, type PlayerRow, type RoleRow, type TeamRow } from '../data/db'
 import { useLive } from '../data/useLive'
-import { scheduleSync } from '../data/sync'
+import { onSyncState, pulledOnce, scheduleSync, type SyncState } from '../data/sync'
+import { supabase } from '../lib/supabase'
 import { FORMATIONS, shortName } from '../data/roster'
 import { t, type Lang, type TextKey } from '../i18n'
 import { Pitch } from '../pitch/Pitch'
@@ -43,9 +44,29 @@ export function TeamPage({ lang, onBack, syncBadge, initialTab }: Props) {
   const pickTeam = (id: string) => { setActiveId(id); try { localStorage.setItem('taktiktafel.team', id) } catch { /* egal */ } }
 
   // Beim ersten Mal automatisch eine Mannschaft anlegen und vorhandene Spielerinnen/Playbooks zuordnen
+  const [sync, setSync] = useState<SyncState>('idle')
+  useEffect(() => onSyncState(setSync), [])
   useEffect(() => {
     if (!teams) return
     ;(async () => {
+      // Angemeldet, aber die Mannschaften wurden noch nie aus der Cloud geladen? Dann warten –
+      // sonst entsteht eine leere zweite Mannschaft und der Kader scheint weg zu sein.
+      const { data: { session } } = await supabase.auth.getSession()
+      const cloudKnown = !session || pulledOnce(session.user.id, 'teams') && pulledOnce(session.user.id, 'players')
+      if (!cloudKnown) return
+      // Früher automatisch angelegte, leere Mannschaft neben einer echten wieder entfernen
+      if (teams.length > 1) {
+        const ps = (await db.players.toArray()).filter((p) => !p.deleted)
+        const bs = (await db.playbooks.toArray()).filter((b) => !b.deleted)
+        const empty = teams.filter((x) => !ps.some((p) => p.team_id === x.id) && !bs.some((b) => b.team_id === x.id))
+        const auto = empty.filter((x) => ['Meine Mannschaft', 'Mon équipe', 'My team'].includes(x.name))
+        if (auto.length && auto.length < teams.length) {
+          for (const x of auto) await saveTeam({ ...x, deleted: true })
+          if (auto.some((x) => x.id === activeId)) { const keep = teams.find((x) => !auto.includes(x)); if (keep) pickTeam(keep.id) }
+          changed()
+          return
+        }
+      }
       let first = teams[0]
       if (!first) { first = await saveTeam({ name: T('team.defaultName') }); pickTeam(first.id); changed() }
       const loosePlayers = (await db.players.toArray()).filter((p) => !p.team_id)
@@ -55,7 +76,7 @@ export function TeamPage({ lang, onBack, syncBadge, initialTab }: Props) {
       if (loosePlayers.length || looseBooks.length) changed()
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teams?.length])
+  }, [teams?.length, sync])
 
   const allPlayers = useLive(() => db.players.toArray().then((a) => a.filter((p) => !p.deleted).sort((a, b) => a.sort - b.sort || a.updated_at.localeCompare(b.updated_at))), [], [] as PlayerRow[])
   // feste Reihenfolge (wie angelegt), damit beim Tippen nichts umspringt
