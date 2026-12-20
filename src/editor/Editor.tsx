@@ -390,7 +390,8 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
       const kind = tool === 'teamA' || tool === 'teamB' || tool === 'keeper' ? 'player' : tool
       const made = makeObject(tool as PlaceTool, p.x, p.y, lastSize[kind] ?? 1, colorOf(tool))
       const look = made.kind === 'player' ? lastLook[tool] ?? {} : {}
-      const obj = { ...made, ...look, rotation: lastRot[tool] ?? 0 }
+      const obj0 = { ...made, ...look }
+      const obj = { ...obj0, rotation: isRotatable(obj0) ? lastRot[tool] ?? 0 : 0 }
       commit(replaceObjects([...objsOf(latest.current), obj]))
       setSelected([obj.id])
       if (obj.kind === 'text') { setTool('select'); setTimeout(() => textInput.current?.select(), 50) }

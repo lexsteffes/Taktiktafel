@@ -40,12 +40,14 @@ export function BoardItem(props: ItemProps) {
 // ---------------------------------------------------------------------------
 function TokenItem({ obj, k, hu, counter, selected, showHandles, onPointerDown, onHandleDown, linked }: ItemProps) {
   const real = REAL_SIZE.has(obj.kind)
-  const turn = (real ? 0 : counter) + obj.rotation
+  // Spielerinnen stehen immer aufrecht – nur die Form „Blick“ hat eine Richtung
+  const rot = obj.kind === 'player' && obj.shape !== 'vision' ? 0 : obj.rotation
+  const turn = (real ? 0 : counter) + rot
   const scale = real ? obj.size : k * obj.size
   const handleR = (0.5 * hu) / scale
   const rotR = rotateHandleDistance(obj)
   // Schrift (Nummer/Name) soll nie mitgedreht werden
-  const textTurn = -obj.rotation
+  const textTurn = -rot
 
   return (
     <g transform={`translate(${obj.x} ${obj.y}) rotate(${turn}) scale(${scale})`}>
