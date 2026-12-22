@@ -102,7 +102,9 @@ const HALF_W = computeFrame('half', 'landscape', 'up').box.w
 export function tokenScale(view: ViewId, base: Box, box: Box) {
   // Kleinere Feldteile (Drittel, Strafraum, Flügel): Spielsteine etwas kleiner, damit sie nicht riesig wirken
   const f = base.w / HALF_W
-  return (view === 'custom' ? f : Math.min(1, Math.max(0.65, f))) * (box.w / base.w)
+  // Freies Feld (ohne Linien, meist kleine Übungen): Objekte etwas grösser, damit sie gut sichtbar sind
+  const v = view === 'custom' ? f : view === 'free' ? 0.85 : Math.min(1, Math.max(0.65, f))
+  return v * (box.w / base.w)
 }
 export const MAX_ZOOM = 3
 

@@ -146,6 +146,31 @@ export function downloadFile({ blob, filename }: ExportResult) {
 
 const safeName = (title: string) => (title.trim() || 'Taktiktafel').replace(/[^\p{L}\p{N} _-]+/gu, '').replace(/\s+/g, ' ').trim() || 'Taktiktafel'
 
+// ---------- Qualität ----------
+// Klein/Mittel: JPG mit weniger Pixeln (viel kleinere Datei), Hoch: PNG in voller Auflösung
+export type Quality = 'low' | 'mid' | 'high'
+const Q = {
+  low:  { img: 1200, jpg: 0.8,  video: 960,  bitrate: 2_000_000, gif: 480, gifFps: 15 },
+  mid:  { img: 1800, jpg: 0.86, video: 1280, bitrate: 3_500_000, gif: 600, gifFps: 18 },
+  high: { img: 2400, jpg: 0,    video: 1500, bitrate: 6_000_000, gif: 720, gifFps: 20 },
+}
+let quality: Quality = ((): Quality => { try { const v = localStorage.getItem('taktiktafel.quality'); return v === 'low' || v === 'high' ? v : 'mid' } catch { return 'mid' } })()
+export const getQuality = () => quality
+export function setQuality(q: Quality) { quality = q; try { localStorage.setItem('taktiktafel.quality', q) } catch { /* egal */ } }
+
+// Bild für den Export in der gewählten Qualität
+export async function exportImage(doc: BoardDoc, step: number, title: string, rf: Resolver = same): Promise<ExportResult> {
+  const q = Q[quality]
+  if (!q.jpg) return exportPNG(doc, step, title, rf, q.img)
+  const { w, h } = sizeFor(doc, q.img)
+  const r = await makeRenderer(doc, w, h, true, rf)
+  await r.draw(viewObjects(doc, step))
+  const blob = await new Promise<Blob>((res, rej) => {
+    try { r.canvas.toBlob((b) => (b ? res(b) : rej(new Error('Schritt "JPG erzeugen" lieferte kein Bild'))), 'image/jpeg', q.jpg) } catch (e) { rej(e) }
+  })
+  return { blob, filename: `${safeName(title)}.jpg` }
+}
+
 // ---------- PNG ----------
 export async function exportPNG(doc: BoardDoc, step: number, title: string, rf: Resolver = same, long = 2400): Promise<ExportResult> {
   const { w, h } = sizeFor(doc, long)
@@ -175,7 +200,7 @@ export async function exportVideo(doc: BoardDoc, title: string, onProgress: (p: 
 
 async function exportVideoRealtime(doc: BoardDoc, title: string, onProgress: (p: number) => void, rf: Resolver): Promise<ExportResult> {
   const fps = 25
-  const { w, h } = sizeFor(doc, 1280)
+  const { w, h } = sizeFor(doc, Math.min(1280, Q[quality].video))
   const speed = doc.speed ?? 1
   const dur = totalDuration(doc, speed) + 0.6
   const frames = Math.ceil(dur * fps)
@@ -185,7 +210,7 @@ async function exportVideoRealtime(doc: BoardDoc, title: string, onProgress: (p:
   const r = await makeRenderer(doc, w, h, false, rf)
   await r.draw(frameAt(doc, 0, speed))
   const stream = (r.canvas as HTMLCanvasElement & { captureStream(fps?: number): MediaStream }).captureStream(fps)
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 })
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Q[quality].bitrate })
   const chunks: Blob[] = []
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
   const stopped = new Promise<void>((res) => { rec.onstop = () => res() })
@@ -207,7 +232,7 @@ async function exportVideoRealtime(doc: BoardDoc, title: string, onProgress: (p:
 
 async function exportVideoFast(doc: BoardDoc, title: string, onProgress: (p: number) => void, rf: Resolver): Promise<ExportResult> {
   const fps = 30
-  const { w, h } = sizeFor(doc, 1500)
+  const { w, h } = sizeFor(doc, Q[quality].video)
   const speed = doc.speed ?? 1
   const dur = totalDuration(doc, speed) + 0.6
   const frames = Math.ceil(dur * fps)
@@ -215,7 +240,7 @@ async function exportVideoFast(doc: BoardDoc, title: string, onProgress: (p: num
   const codecs = ['avc1.640028', 'avc1.4d0028', 'avc1.42e028', 'avc1.42001f']
   let codec = ''
   for (const c of codecs) {
-    const ok = await VideoEncoder.isConfigSupported({ codec: c, width: w, height: h, bitrate: 6_000_000, framerate: fps })
+    const ok = await VideoEncoder.isConfigSupported({ codec: c, width: w, height: h, bitrate: Q[quality].bitrate, framerate: fps })
     if (ok.supported) { codec = c; break }
   }
   if (!codec) throw new Error('video-unsupported')
@@ -234,7 +259,7 @@ async function exportVideoFast(doc: BoardDoc, title: string, onProgress: (p: num
     },
     error: (e) => { failure = e },
   })
-  enc.configure({ codec, width: w, height: h, bitrate: 6_000_000, framerate: fps })
+  enc.configure({ codec, width: w, height: h, bitrate: Q[quality].bitrate, framerate: fps })
 
   const r = await makeRenderer(doc, w, h, false, rf)
   for (let f = 0; f < frames; f++) {
@@ -254,8 +279,8 @@ async function exportVideoFast(doc: BoardDoc, title: string, onProgress: (p: num
 
 // ---------- GIF ----------
 export async function exportGIF(doc: BoardDoc, title: string, onProgress: (p: number) => void, rf: Resolver = same): Promise<ExportResult> {
-  const fps = 20 // 20 Bilder pro Sekunde = flüssig
-  const { w, h } = sizeFor(doc, 720)
+  const fps = Q[quality].gifFps // Bilder pro Sekunde
+  const { w, h } = sizeFor(doc, Q[quality].gif)
   const speed = doc.speed ?? 1
   const dur = totalDuration(doc, speed) + 0.6
   const frames = Math.ceil(dur * fps)

@@ -27,6 +27,8 @@ interface ItemProps {
 // Objekte in echter Größe (Meter), die sich mit dem Feld mitdrehen
 const REAL_SIZE = new Set(['goal', 'minigoal', 'ladder'])
 const AMBER = '#FFB020'
+// Material und Ball wären in echter Grösse neben den Spielsteinen kaum zu sehen -> etwas grösser zeichnen
+const MAT_SCALE: Record<string, number> = { ball: 1.4, cone: 1.8, disc: 1.8, pole: 1.6, dummy: 1.4, hurdle: 1.5, ring: 1.4 }
 
 export function BoardItem(props: ItemProps) {
   const { obj } = props
@@ -43,7 +45,7 @@ function TokenItem({ obj, k, hu, counter, selected, showHandles, onPointerDown, 
   // Spielerinnen stehen immer aufrecht – nur die Form „Blick“ hat eine Richtung
   const rot = obj.kind === 'player' && obj.shape !== 'vision' ? 0 : obj.rotation
   const turn = (real ? 0 : counter) + rot
-  const scale = real ? obj.size : k * obj.size
+  const scale = real ? obj.size : k * obj.size * (MAT_SCALE[obj.kind] ?? 1)
   const handleR = (0.5 * hu) / scale
   const rotR = rotateHandleDistance(obj)
   // Schrift (Nummer/Name) soll nie mitgedreht werden

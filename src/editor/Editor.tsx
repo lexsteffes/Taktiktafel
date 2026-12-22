@@ -16,7 +16,7 @@ import { kitColors } from '../team/TeamPage'
 import { useLive } from '../data/useLive'
 import { makeRoster, resolve } from '../data/roster'
 import { addStep, applyEdit, deleteStep, frameAt, resetToFirst, setStepDur, setVisibility, totalDuration, viewObjects, type VisMode } from '../anim/timeline'
-import { canCopyImage, canExportVideo, canShareFile, copyImage, downloadFile, exportGIF, exportPNG, exportVideo, shareFile, type ExportResult } from '../export/exporter'
+import { canCopyImage, canExportVideo, canShareFile, copyImage, downloadFile, exportGIF, exportImage, getQuality, setQuality, type Quality, exportVideo, shareFile, type ExportResult } from '../export/exporter'
 import {
   COLORS, DEFAULT_COLOR, centerOf, isRotatable, makeDrawing, makeObject, moveObj, newId,
   type BoardDoc, type BoardObject, type DrawTool, type LineStyle, type ObjKind, type PlaceTool, type Pt, type Shape, type ZoneShape,
@@ -81,6 +81,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
   const [playing, setPlaying] = useState(false)
   const [playT, setPlayT] = useState(0)
   const [exportMenu, setExportMenu] = useState(false)
+  const [quality, setQ] = useState<Quality>(getQuality)
   const [exporting, setExporting] = useState<null | { label: string; p: number; result?: ExportResult; error?: string }>(null)
   const objsOf = (d: BoardDoc) => viewObjects(d, stepRef.current)
   // Kader & Playbooks (live aus der lokalen Datenbank)
@@ -573,7 +574,7 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
     const label = kind === 'png' ? T('exp.png') : kind === 'mp4' ? T('exp.mp4') : T('exp.gif')
     setExporting({ label, p: 0 })
     try {
-      const result = kind === 'png' ? await exportPNG(latest.current, stepRef.current, title, rf)
+      const result = kind === 'png' ? await exportImage(latest.current, stepRef.current, title, rf)
         : kind === 'mp4' ? await exportVideo(latest.current, title, (p) => setExporting({ label, p }), rf)
         : await exportGIF(latest.current, title, (p) => setExporting({ label, p }), rf)
       setExporting({ label, p: 1, result })
@@ -709,7 +710,15 @@ export function Editor({ initial, title, lang, setLang, onBack, onSave, onRename
             <button className="primary small" onClick={() => setExportMenu((v) => !v)}>{T('exp.button')}</button>
             {exportMenu && (
               <div className="card-menu export-menu">
-                <button onClick={() => runExport('png')}>{T('exp.png')}</button>
+                <div className="card-menu-label">{T('exp.quality')}</div>
+                <div className="segmented three exp-quality">
+                  {(['low', 'mid', 'high'] as Quality[]).map((q) => (
+                    <button key={q} className={quality === q ? 'on' : ''} onClick={() => { setQuality(q); setQ(q) }}>{T(`exp.q.${q}`)}</button>
+                  ))}
+                </div>
+                <div className="card-menu-label exp-q-hint">{T(`exp.qHint.${quality}`)}</div>
+                <div className="card-menu-sep" />
+                <button onClick={() => runExport('png')}>{T('exp.image')}</button>
                 <button onClick={() => runExport('mp4')} disabled={!isAnim || !canExportVideo()}>{T('exp.mp4')}</button>
                 <button onClick={() => runExport('gif')} disabled={!isAnim}>{T('exp.gif')}</button>
                 {!isAnim && <div className="card-menu-label">{T('exp.onlyAnim')}</div>}
